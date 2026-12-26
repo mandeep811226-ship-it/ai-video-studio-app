@@ -20,4 +20,8 @@ class KeyVault(context: Context) {
     var openRouterKey: String
         get() = prefs.getString("openrouter_key", "") ?: ""
         set(value) = prefs.edit().putString("openrouter_key", value.trim()).apply()
+
+    var exportTreeUri: String
+        get() = prefs.getString("export_tree_uri", "") ?: ""
+        set(value) = prefs.edit().putString("export_tree_uri", value).apply()
 }
