@@ -14,3 +14,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "ai-video-studio-app"
 include(":app")
+ 
