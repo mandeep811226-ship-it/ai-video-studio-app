@@ -12,18 +12,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -31,12 +29,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import androidx.core.content.FileProvider
 import com.studio.videomaker.data.AiRouter
 import com.studio.videomaker.data.ExportHelper
 import com.studio.videomaker.data.GitHubRenderClient
@@ -82,7 +80,7 @@ fun StudioScreen(
 
     if (showKeysDialog) {
         Dialog(onDismissRequest = { showKeysDialog = false }) {
-            androidx.compose.material3.Surface(shape = androidx.compose.material3.MaterialTheme.shapes.large) {
+            Surface(shape = MaterialTheme.shapes.large) {
                 Column(
                     modifier = Modifier
                         .verticalScroll(rememberScrollState())
@@ -91,11 +89,12 @@ fun StudioScreen(
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text("API Keys & PAT")
-                        IconButton(onClick = { showKeysDialog = false }) {
-                            Icon(Icons.Default.Close, contentDescription = "Close")
+                        TextButton(onClick = { showKeysDialog = false }) {
+                            Text("✕")
                         }
                     }
                     OutlinedTextField(
@@ -149,8 +148,8 @@ fun StudioScreen(
             TopAppBar(
                 title = { Text("AI Video Studio") },
                 actions = {
-                    IconButton(onClick = { showKeysDialog = true }) {
-                        Icon(Icons.Default.Settings, contentDescription = "Keys")
+                    TextButton(onClick = { showKeysDialog = true }) {
+                        Text("Keys")
                     }
                 }
             )
