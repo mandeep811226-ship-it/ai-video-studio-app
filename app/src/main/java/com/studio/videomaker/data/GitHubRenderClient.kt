@@ -20,7 +20,7 @@ class GitHubRenderClient(
     private val owner: String,
     private val repo: String,
     private val patProvider: () -> String,
-    private val rendererRef: String = "phase-1-motion-renderer",
+    private val rendererRef: String = "main",
     private val http: OkHttpClient = OkHttpClient()
 ) {
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
