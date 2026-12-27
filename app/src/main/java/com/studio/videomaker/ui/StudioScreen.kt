@@ -104,6 +104,7 @@ fun StudioScreen(
 
     var showKeysDialog by remember { mutableStateOf(false) }
     var showLogsDialog by remember { mutableStateOf(false) }
+    var showDiscardRenderDialog by remember { mutableStateOf(false) }
     var showAdvanced by remember { mutableStateOf(false) }
     var pat by remember { mutableStateOf(vault.githubPat) }
     var gemini by remember { mutableStateOf(vault.geminiKey) }
@@ -172,8 +173,11 @@ fun StudioScreen(
                 return
             }
             if (conclusion != "success") {
-                stage = "Render failed"
-                status = "Cloud render finished with: $conclusion. Saved run details are retained."
+                clearActiveRender()
+                val readableConclusion = conclusion.replaceFirstChar { it.uppercase() }
+                stage = if (conclusion == "cancelled") "Render cancelled" else "Render failed"
+                status = "Cloud render $readableConclusion (run #$runId). The saved request was cleared; you can start a new video.
+                logger.log("WARN", "Renderer", "Terminal workflow conclusion=$conclusion; cleared saved request; run_id=$runId")
                 return
             }
             stage = "Downloading"
@@ -210,6 +214,32 @@ fun StudioScreen(
             exportTreeUri = uri.toString()
             status = "Export location updated."
         }
+    }
+
+    if (showDiscardRenderDialog) {
+        AlertDialog(
+            onDismissRequest = { showDiscardRenderDialog = false },
+            title = { Text("Discard saved render?") },
+            text = { Text("This clears the saved request so you can start a new video. The renderer request branch will also be deleted if possible.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDiscardRenderDialog = false
+                    val branchToDelete = activeBranch
+                    clearActiveRender()
+                    stage = "Ready"
+                    status = "Saved render discarded. You can start a new video."
+                    if (branchToDelete.isNotBlank()) {
+                        scope.launch {
+                            runCatching { ghClient.deleteRequestBranch(branchToDelete) }
+                                .onFailure { logger.log("WARN", "GitHub", "Discarded render; request branch cleanup failed for $branchToDelete: ${it.message}") }
+                        }
+                    }
+                }) { Text("Discard render") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDiscardRenderDialog = false }) { Text("Keep render") }
+            }
+        )
     }
 
     if (showLogsDialog) {
@@ -415,6 +445,13 @@ fun StudioScreen(
                             Text(stage.uppercase(), color = StudioMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                         }
                         Text(status, color = StudioText, fontSize = 12.sp, lineHeight = 18.sp)
+                        if (activeRequestId.isNotBlank() && !isRendering) {
+                            OutlinedButton(
+                                onClick = { showDiscardRenderDialog = true },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp)
+                            ) { Text("Discard saved render") }
+                        }
                         if (activeRunId > 0L && !isRendering) {
                             OutlinedButton(
                                 onClick = { scope.launch { continueActiveRender() } },
