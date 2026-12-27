@@ -144,7 +144,7 @@ class AiRouter(private val vault: KeyVault, private val logger: EventLogger? = n
 
     private fun callGemini(apiKey: String, prompt: String): String {
         val body = JSONObject().put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
-        val req = Request.Builder().url("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey")
+        val req = Request.Builder().url("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=$apiKey")
             .post(body.toString().toRequestBody(jsonMedia)).build()
         http.newCall(req).execute().use { resp ->
             val raw = resp.body?.string().orEmpty()
