@@ -61,6 +61,7 @@ import com.studio.videomaker.data.AiRouter
 import com.studio.videomaker.data.ExportHelper
 import com.studio.videomaker.data.GitHubRenderClient
 import com.studio.videomaker.data.KeyVault
+import com.studio.videomaker.data.EventLogger
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -78,12 +79,14 @@ private val StudioBorder = Color(0xFF26344C)
 fun StudioScreen(
     vault: KeyVault,
     router: AiRouter,
-    ghClient: GitHubRenderClient
+    ghClient: GitHubRenderClient,
+    logger: EventLogger
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     var showKeysDialog by remember { mutableStateOf(false) }
+    var showLogsDialog by remember { mutableStateOf(false) }
     var showAdvanced by remember { mutableStateOf(false) }
     var pat by remember { mutableStateOf(vault.githubPat) }
     var gemini by remember { mutableStateOf(vault.geminiKey) }
@@ -109,6 +112,19 @@ fun StudioScreen(
             exportTreeUri = uri.toString()
             status = "Export location updated."
         }
+    }
+
+    if (showLogsDialog) {
+        AlertDialog(
+            onDismissRequest = { showLogsDialog = false },
+            title = { Text("Diagnostic logs") },
+            text = { Text(logger.all(), modifier = Modifier.verticalScroll(rememberScrollState()), fontSize = 11.sp) },
+            confirmButton = { TextButton(onClick = {
+                val send = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, logger.all()) }
+                context.startActivity(Intent.createChooser(send, "Share diagnostic logs"))
+            }) { Text("Share logs") } },
+            dismissButton = { TextButton(onClick = { logger.clear(); logger.log("INFO", "Diagnostics", "Log history cleared"); showLogsDialog = false }) { Text("Clear") } }
+        )
     }
 
     if (showKeysDialog) {
@@ -182,9 +198,8 @@ fun StudioScreen(
                         }
                     },
                     actions = {
-                        TextButton(onClick = { showKeysDialog = true }) {
-                            Text("⚙  Settings", color = StudioText, fontWeight = FontWeight.SemiBold)
-                        }
+                        TextButton(onClick = { showLogsDialog = true }) { Text("Logs", color = StudioCyan) }
+                        TextButton(onClick = { showKeysDialog = true }) { Text("⚙ Settings", color = StudioText, fontWeight = FontWeight.SemiBold) }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = StudioBackground)
                 )
@@ -239,13 +254,16 @@ fun StudioScreen(
                                     isGeneratingPlan = true
                                     stage = "Preparing script"
                                     status = "Generating scenes and narration…"
+                                    logger.log("INFO", "AI", "Plan generation started")
                                     try {
                                         jobJson = router.generateJobJson(topic.trim(), "preview_720p")
                                         stage = "Script ready"
                                         status = "Your video plan is ready. Review it, then render."
+                                        logger.log("SUCCESS", "AI", "Plan generated; JSON characters: " + jobJson.length)
                                     } catch (e: Exception) {
                                         stage = "Needs attention"
                                         status = "Script generation failed: ${e.message}"
+                                        logger.log("ERROR", "AI", "Plan generation failed: " + e.javaClass.simpleName + ": " + e.message)
                                     } finally { isGeneratingPlan = false }
                                 }
                             },
@@ -275,18 +293,23 @@ fun StudioScreen(
                             onClick = {
                                 scope.launch {
                                     isRendering = true
+                                    logger.log("INFO", "Render", "Render pipeline started")
                                     stage = "Uploading"
                                     try {
                                         status = "Sending your video plan to the renderer…"
                                         val startMs = System.currentTimeMillis()
                                         ghClient.uploadJobJson("jobs/current_job.json", jobJson, "Render video from Android studio")
+                                        logger.log("SUCCESS", "GitHub", "Job JSON uploaded")
                                         stage = "Queueing render"
                                         status = "Starting cloud render…"
                                         ghClient.dispatchBuildReel("preview_720p")
+                                        logger.log("SUCCESS", "GitHub", "Workflow dispatch accepted")
                                         val runId = ghClient.waitForLatestRunId(startMs)
+                                        logger.log("SUCCESS", "GitHub", "Workflow run detected: " + runId)
                                         stage = "Rendering"
                                         status = "Rendering scenes and narration…"
                                         val conclusion = ghClient.pollRunConclusion(runId)
+                                        logger.log(if (conclusion == "success") "SUCCESS" else "ERROR", "Renderer", "Workflow conclusion: " + conclusion)
                                         if (conclusion != "success") {
                                             stage = "Render failed"
                                             status = "Cloud render finished with: $conclusion"
@@ -297,15 +320,19 @@ fun StudioScreen(
                                         val zipFile = File(context.cacheDir, "reel_${runId}.zip")
                                         val rawMp4 = File(context.cacheDir, "reel_${runId}.mp4")
                                         ghClient.downloadArtifactZip(runId, zipFile)
+                                        logger.log("SUCCESS", "Artifacts", "Artifact downloaded; bytes: " + zipFile.length())
                                         ghClient.extractMp4(zipFile, rawMp4)
+                                        logger.log("SUCCESS", "Artifacts", "MP4 extracted; bytes: " + rawMp4.length())
                                         val fileName = "motion_reel_${System.currentTimeMillis()}.mp4"
                                         val savedUri = ExportHelper.saveMp4(context, rawMp4, exportTreeUri, fileName)
                                         lastExportUri = savedUri
                                         stage = "Complete"
                                         status = "Your reel is ready and saved to your device."
+                                        logger.log("SUCCESS", "Export", "MP4 saved: " + fileName)
                                     } catch (e: Exception) {
                                         stage = "Needs attention"
                                         status = "Render error: ${e.message}"
+                                        logger.log("ERROR", "Render", "Pipeline failed: " + e.javaClass.simpleName + ": " + e.message)
                                     } finally { isRendering = false }
                                 }
                             },
