@@ -4,7 +4,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
 
     <application
-        android:label="AI Video Studio"
+        android:label="MOTION — AI Video Studio"
+        android:icon="@drawable/ic_motion_logo"
+        android:roundIcon="@drawable/ic_motion_logo"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity
             android:name=".MainActivity"
