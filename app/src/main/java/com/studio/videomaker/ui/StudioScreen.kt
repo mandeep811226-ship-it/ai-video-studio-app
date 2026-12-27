@@ -93,7 +93,9 @@ fun StudioScreen(
     var topic by remember { mutableStateOf("") }
     var jobJson by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("Your studio is ready. Start with an idea.") }
-    var busy by remember { mutableStateOf(false) }
+    var isGeneratingPlan by remember { mutableStateOf(false) }
+    var isRendering by remember { mutableStateOf(false) }
+    val busy = isGeneratingPlan || isRendering
     var stage by remember { mutableStateOf("Ready") }
     var lastExportUri by remember { mutableStateOf<Uri?>(null) }
 
@@ -234,7 +236,7 @@ fun StudioScreen(
                         Button(
                             onClick = {
                                 scope.launch {
-                                    busy = true
+                                    isGeneratingPlan = true
                                     stage = "Preparing script"
                                     status = "Generating scenes and narration…"
                                     try {
@@ -244,7 +246,7 @@ fun StudioScreen(
                                     } catch (e: Exception) {
                                         stage = "Needs attention"
                                         status = "Script generation failed: ${e.message}"
-                                    } finally { busy = false }
+                                    } finally { isGeneratingPlan = false }
                                 }
                             },
                             enabled = !busy && topic.isNotBlank(),
@@ -272,7 +274,7 @@ fun StudioScreen(
                         Button(
                             onClick = {
                                 scope.launch {
-                                    busy = true
+                                    isRendering = true
                                     stage = "Uploading"
                                     try {
                                         status = "Sending your video plan to the renderer…"
@@ -304,7 +306,7 @@ fun StudioScreen(
                                     } catch (e: Exception) {
                                         stage = "Needs attention"
                                         status = "Render error: ${e.message}"
-                                    } finally { busy = false }
+                                    } finally { isRendering = false }
                                 }
                             },
                             enabled = !busy && jobJson.isNotBlank(),
@@ -312,11 +314,11 @@ fun StudioScreen(
                             shape = RoundedCornerShape(15.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = StudioCyan, contentColor = Color(0xFF07131D), disabledContainerColor = Color(0xFF344452))
                         ) {
-                            if (busy) {
+                            if (isRendering) {
                                 CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
                                 Spacer(Modifier.width(10.dp))
                             }
-                            Text(if (busy) "Working…" else "▶   Render video", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text(if (isRendering) "Rendering…" else "▶   Render video", fontWeight = FontWeight.Bold, fontSize = 14.sp)
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(8.dp).clip(CircleShape).background(if (stage == "Complete") StudioCyan else StudioAccent))
