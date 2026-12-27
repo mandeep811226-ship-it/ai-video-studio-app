@@ -10,7 +10,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
-class AiRouter(private val vault: KeyVault, http: OkHttpClient = OkHttpClient()) {
+class AiRouter(private val vault: KeyVault, private val logger: EventLogger? = null, http: OkHttpClient = OkHttpClient()) {
     // Bound provider latency so a stalled free-model route cannot leave generation hanging.
     private val http = http.newBuilder()
         .connectTimeout(10, TimeUnit.SECONDS)
@@ -49,7 +49,7 @@ class AiRouter(private val vault: KeyVault, http: OkHttpClient = OkHttpClient())
             - Vary positions, sizes, colors and motion. Use hook, explanation and takeaway.
             - Keep text concise, factual, readable and safe-area friendly.
         """.trimIndent()
-        val errors = mutableListOf<String>()
+        logger?.log("INFO", "AI", "Plan generation started; configured providers: " + listOf("Gemini" to vault.geminiKey, "Groq" to vault.groqKey, "OpenRouter" to vault.openRouterKey).filter { it.second.isNotBlank() }.joinToString { it.first })\n        val errors = mutableListOf<String>()
         if (vault.geminiKey.isNotBlank()) runCatching { callGemini(vault.geminiKey, prompt) }
             .onSuccess { return@withContext validateAndNormalize(it, quality) }
             .onFailure { errors += "Gemini: ${it.message}" }
@@ -61,7 +61,7 @@ class AiRouter(private val vault: KeyVault, http: OkHttpClient = OkHttpClient())
             callOpenAiCompatible("https://openrouter.ai/api/v1/chat/completions", vault.openRouterKey, "openrouter/free", prompt)
         }.onSuccess { return@withContext validateAndNormalize(it, quality) }
             .onFailure { errors += "OpenRouter: ${it.message}" }
-        error("All AI providers failed validation or generation -> ${errors.joinToString(" | ")}")
+        logger?.log("ERROR", "AI", "All configured providers failed: ${errors.joinToString(" | ")}")\n        error("All AI providers failed validation or generation -> ${errors.joinToString(" | ")}")
     }
 
     private fun validateAndNormalize(raw: String, quality: String): String {
