@@ -81,7 +81,13 @@ class GitHubRenderClient(
                     for (i in 0 until runs.length()) {
                         val r = runs.getJSONObject(i)
                         val id = r.getLong("id")
-                        if (id > 0 && r.optString("event") == "workflow_dispatch") {
+                        val createdAt = r.optString("created_at")
+                        val createdMs = runCatching {
+                            java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US).apply {
+                                timeZone = java.util.TimeZone.getTimeZone("UTC")
+                            }.parse(createdAt)?.time ?: 0L
+                        }.getOrDefault(0L)
+                        if (id > 0 && r.optString("event") == "workflow_dispatch" && createdMs >= afterEpochMs - 5000L) {
                             return@withContext id
                         }
                     }
@@ -129,14 +135,21 @@ class GitHubRenderClient(
     fun extractMp4(zipFile: File, outMp4: File) {
         ZipInputStream(zipFile.inputStream().buffered()).use { zis ->
             var entry = zis.nextEntry
+            var selected: ByteArray? = null
             while (entry != null) {
                 if (!entry.isDirectory && entry.name.endsWith(".mp4")) {
-                    outMp4.outputStream().use { zis.copyTo(it) }
-                    return
+                    val bytes = zis.readBytes()
+                    if (entry.name == "output/output.mp4" || entry.name.endsWith("/output.mp4")) {
+                        selected = bytes
+                        break
+                    }
+                    if (selected == null) selected = bytes
                 }
                 entry = zis.nextEntry
             }
+            val bytes = selected ?: error("No MP4 inside artifact zip")
+            require(bytes.size > 1024) { "Downloaded MP4 is unexpectedly small" }
+            outMp4.outputStream().use { it.write(bytes) }
         }
-        error("No MP4 inside artifact zip")
     }
 }
