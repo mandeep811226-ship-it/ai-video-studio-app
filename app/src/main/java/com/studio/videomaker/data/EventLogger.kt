@@ -24,7 +24,7 @@ class EventLogger(context: Context) {
         val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date())
         val old = prefs.getString("events", "").orEmpty().lines().filter { it.isNotBlank() }
         val next = (old + "$stamp | ${level.uppercase(Locale.US)} | $area | $safe").takeLast(MAX_EVENTS)
-        prefs.edit().putString("events", next.joinToString("\\n")).apply()
+        prefs.edit().putString("events", next.joinToString("\n")).apply()
     }
 
     @Synchronized
