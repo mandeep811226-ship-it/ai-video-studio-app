@@ -162,7 +162,7 @@ class AiRouter(
                         if (value.isNaN() || value !in 0.0..1.0) error("Scene $id has invalid $key coordinate")
                     }
                 }
-                if (visual.has("start") && visual.optDouble("start", -1.0) !in 0.0 until duration) {
+                if (visual.has("start") && (visual.optDouble("start", -1.0) < 0.0 || visual.optDouble("start", -1.0) >= duration)) {
                     error("Scene $id visual start is outside the scene")
                 }
             }
