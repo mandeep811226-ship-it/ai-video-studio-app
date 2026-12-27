@@ -21,7 +21,7 @@ class GitHubRenderClient(
     private val repo: String,
     private val patProvider: () -> String,
     private val http: OkHttpClient = OkHttpClient(),
-    private val workflowFile: String = "${workflowFile}"
+    private val workflowFile: String = "build-reel.yml"
 ) {
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
     private val base = "https://api.github.com/repos/$owner/$repo"
