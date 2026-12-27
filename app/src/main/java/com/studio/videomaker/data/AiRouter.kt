@@ -18,24 +18,53 @@ class AiRouter(
     suspend fun generateJobJson(topic: String, quality: String = "preview_720p"): String =
         withContext(Dispatchers.IO) {
             val prompt = """
-                Create a 3-scene 9:16 vertical short video plan for topic: "$topic".
+                Create a concise, useful 3-scene 9:16 vertical motion-graphics video plan for topic: "$topic".
                 Return ONLY valid JSON (no markdown, no explanation) matching this exact schema:
                 {
                   "job_id": "reel_app",
                   "aspect_ratio": "9:16",
                   "quality": "$quality",
-                  "theme": { "font_color": "white", "box_color": "black@0.65" },
+                  "mode": "motion",
+                  "theme": {
+                    "font_color": "white",
+                    "accent": "#38BDF8",
+                    "bg_color": "#0F172A"
+                  },
                   "scenes": [
                     {
                       "id": 1,
                       "duration_sec": 4,
-                      "caption": "short punchy caption",
-                      "image_prompt": "vertical 9:16 cinematic photography prompt",
-                      "image_url": "",
-                      "motion": "zoom_in"
+                      "template": "hook_card",
+                      "title": "short punchy title",
+                      "bullets": [],
+                      "narration": "clean spoken text without emojis, markdown or tags",
+                      "sfx": "whoosh"
+                    },
+                    {
+                      "id": 2,
+                      "duration_sec": 5,
+                      "template": "bullet_list",
+                      "title": "clear section title",
+                      "bullets": ["first useful point", "second useful point"],
+                      "narration": "natural spoken explanation of the points",
+                      "sfx": "pop"
+                    },
+                    {
+                      "id": 3,
+                      "duration_sec": 5,
+                      "template": "diagram_card",
+                      "title": "short conclusion",
+                      "bullets": ["input", "process", "result"],
+                      "narration": "explain the relationship clearly",
+                      "sfx": "chime"
                     }
                   ]
                 }
+                Use only hook_card, bullet_list, diagram_card or comparison as template values.
+                Use only whoosh, pop, chime or none as sfx values.
+                Keep titles and bullets concise, factual and readable on a phone.
+                Narration must be plain spoken text. Do not include emoji, markdown, stage directions or XML/HTML tags.
+                Do not include image_prompt, image_url, caption or generated image URLs.
             """.trimIndent()
 
             val errors = mutableListOf<String>()
