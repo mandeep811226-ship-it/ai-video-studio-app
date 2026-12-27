@@ -84,6 +84,12 @@ class AiRouter(private val vault: KeyVault, private val http: OkHttpClient = OkH
                     val v = visual.optDouble(key, Double.NaN)
                     require(v.isFinite() && v in 0.0..1.0) { "Visual $key must be 0–1" }
                 }
+                for (key in listOf("start", "duration", "size")) if (visual.has(key)) {
+                    val v = visual.optDouble(key, Double.NaN)
+                    require(v.isFinite() && v >= 0.0) { "Visual $key must be a non-negative finite number" }
+                    if (key == "duration") require(v > 0.0) { "Visual duration must be positive" }
+                    if (key == "size") require(v in 0.025..0.5) { "Visual size is outside supported range" }
+                }
                 if (type == "shape") require(visual.optString("shape", "circle") in supportedShapes) { "Unsupported shape" }
                 if (type == "bar_chart") {
                     val values = visual.optJSONArray("values") ?: error("bar_chart needs values")
@@ -95,6 +101,21 @@ class AiRouter(private val vault: KeyVault, private val http: OkHttpClient = OkH
                         max = maxOf(max, v)
                     }
                     require(max > 0) { "bar_chart values cannot all be zero" }
+                }
+            }
+            val callouts = scene.optJSONArray("callouts") ?: JSONArray()
+            require(callouts.length() <= 12) { "Scene $id has too many callouts" }
+            for (j in 0 until callouts.length()) {
+                val callout = callouts.optJSONObject(j) ?: error("Scene $id callout $j is invalid")
+                require(callout.optString("text").isNotBlank()) { "Scene $id callout needs text" }
+                val start = callout.optDouble("start", 0.0)
+                val end = callout.optDouble("end", 2.0)
+                require(start.isFinite() && end.isFinite() && start >= 0.0 && end > start && start < duration) {
+                    "Scene $id callout timing is invalid"
+                }
+                for (key in listOf("x", "y")) if (callout.has(key)) {
+                    val v = callout.optDouble(key, Double.NaN)
+                    require(v.isFinite() && v in 0.0..1.0) { "Callout $key must be 0–1" }
                 }
             }
         }
