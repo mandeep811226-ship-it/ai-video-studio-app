@@ -4,25 +4,42 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Divider
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,9 +48,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.studio.videomaker.data.AiRouter
 import com.studio.videomaker.data.ExportHelper
@@ -41,6 +63,15 @@ import com.studio.videomaker.data.GitHubRenderClient
 import com.studio.videomaker.data.KeyVault
 import kotlinx.coroutines.launch
 import java.io.File
+
+private val StudioBackground = Color(0xFF080D18)
+private val StudioSurface = Color(0xFF111A2B)
+private val StudioSurfaceRaised = Color(0xFF172338)
+private val StudioText = Color(0xFFF3F6FC)
+private val StudioMuted = Color(0xFF91A0B8)
+private val StudioAccent = Color(0xFF8B7CFF)
+private val StudioCyan = Color(0xFF55D6E8)
+private val StudioBorder = Color(0xFF26344C)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -53,17 +84,19 @@ fun StudioScreen(
     val scope = rememberCoroutineScope()
 
     var showKeysDialog by remember { mutableStateOf(false) }
+    var showAdvanced by remember { mutableStateOf(false) }
     var pat by remember { mutableStateOf(vault.githubPat) }
     var gemini by remember { mutableStateOf(vault.geminiKey) }
     var groq by remember { mutableStateOf(vault.groqKey) }
     var openRouter by remember { mutableStateOf(vault.openRouterKey) }
-
     var exportTreeUri by remember { mutableStateOf(vault.exportTreeUri) }
-    var quality by remember { mutableStateOf("preview_720p") }
-    var topic by remember { mutableStateOf("3 habits that double your focus") }
+    var topic by remember { mutableStateOf("") }
     var jobJson by remember { mutableStateOf("") }
-    var status by remember { mutableStateOf("Idle — exports to Downloads/AIVideoStudio unless folder chosen") }
-    var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("Your studio is ready. Start with an idea.") }
+    var isGeneratingPlan by remember { mutableStateOf(false) }
+    var isRendering by remember { mutableStateOf(false) }
+    val busy = isGeneratingPlan || isRendering
+    var stage by remember { mutableStateOf("Ready") }
     var lastExportUri by remember { mutableStateOf<Uri?>(null) }
 
     val folderPicker = rememberLauncherForActivityResult(
@@ -74,56 +107,35 @@ fun StudioScreen(
             context.contentResolver.takePersistableUriPermission(uri, flags)
             vault.exportTreeUri = uri.toString()
             exportTreeUri = uri.toString()
-            status = "Export folder updated."
+            status = "Export location updated."
         }
     }
 
     if (showKeysDialog) {
         Dialog(onDismissRequest = { showKeysDialog = false }) {
-            Surface(shape = MaterialTheme.shapes.large) {
+            Surface(
+                color = StudioSurface,
+                shape = RoundedCornerShape(28.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, StudioBorder)
+            ) {
                 Column(
-                    modifier = Modifier
-                        .verticalScroll(rememberScrollState())
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier.verticalScroll(rememberScrollState()).padding(22.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("API Keys & PAT")
-                        TextButton(onClick = { showKeysDialog = false }) {
-                            Text("✕")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Connections", color = StudioText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                            Text("Your provider credentials", color = StudioMuted, fontSize = 12.sp)
                         }
+                        TextButton(onClick = { showKeysDialog = false }) { Text("Close", color = StudioMuted) }
                     }
-                    OutlinedTextField(
-                        value = pat,
-                        onValueChange = { pat = it },
-                        label = { Text("GitHub Fine-Grained PAT") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = gemini,
-                        onValueChange = { gemini = it },
-                        label = { Text("Google AI Studio Key") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = groq,
-                        onValueChange = { groq = it },
-                        label = { Text("Groq API Key") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = openRouter,
-                        onValueChange = { openRouter = it },
-                        label = { Text("OpenRouter API Key") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth()
+                    KeyField("GitHub token", pat) { pat = it }
+                    KeyField("Gemini API key", gemini) { gemini = it }
+                    KeyField("Groq API key", groq) { groq = it }
+                    KeyField("OpenRouter API key", openRouter) { openRouter = it }
+                    Text(
+                        "Prototype note: credentials are stored on this device. A production release should move privileged GitHub access behind a secure backend.",
+                        color = StudioMuted, fontSize = 11.sp, lineHeight = 16.sp
                     )
                     Button(
                         onClick = {
@@ -132,168 +144,293 @@ fun StudioScreen(
                             vault.groqKey = groq
                             vault.openRouterKey = openRouter
                             showKeysDialog = false
-                            status = "Keys saved locally."
+                            status = "Connections saved on this device."
                         },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Save & Close")
-                    }
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = StudioAccent),
+                        shape = RoundedCornerShape(14.dp)
+                    ) { Text("Save connections", color = Color.White, fontWeight = FontWeight.SemiBold) }
                 }
             }
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("AI Video Studio") },
-                actions = {
-                    TextButton(onClick = { showKeysDialog = true }) {
-                        Text("Keys")
+    MaterialTheme(
+        colorScheme = MaterialTheme.colorScheme.copy(
+            background = StudioBackground,
+            surface = StudioSurface,
+            onBackground = StudioText,
+            onSurface = StudioText,
+            primary = StudioAccent
+        )
+    ) {
+        Scaffold(
+            containerColor = StudioBackground,
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Box(
+                                modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))
+                                    .background(Brush.linearGradient(listOf(StudioAccent, StudioCyan))),
+                                contentAlignment = Alignment.Center
+                            ) { Text("✦", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+                            Column {
+                                Text("MOTION", color = StudioText, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
+                                Text("AI VIDEO STUDIO", color = StudioMuted, fontSize = 9.sp, letterSpacing = 1.6.sp)
+                            }
+                        }
+                    },
+                    actions = {
+                        TextButton(onClick = { showKeysDialog = true }) {
+                            Text("⚙  Settings", color = StudioText, fontWeight = FontWeight.SemiBold)
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = StudioBackground)
+                )
+            }
+        ) { padding ->
+            Column(
+                modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())
+                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text("CREATE SOMETHING", color = StudioCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.2.sp)
+                    Text("Ideas into videos.", color = StudioText, fontSize = 31.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-1).sp)
+                    Text("Build a vertical reel with AI, then render it in your studio.", color = StudioMuted, fontSize = 14.sp, lineHeight = 21.sp)
+                }
+
+                Card(
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(containerColor = StudioSurface),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, StudioBorder)
+                ) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("01", color = StudioAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.width(10.dp))
+                            Text("Your video idea", color = StudioText, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.weight(1f))
+                            Text("9:16  •  VERTICAL", color = StudioMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedTextField(
+                            value = topic,
+                            onValueChange = { topic = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            placeholder = { Text("e.g. 5 habits that build confidence", color = StudioMuted) },
+                            label = { Text("What should the reel be about?") },
+                            minLines = 3,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = studioFieldColors()
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Render quality", color = StudioText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Text("720p preview · faster generation", color = StudioMuted, fontSize = 11.sp)
+                            }
+                            Surface(color = Color(0xFF242347), shape = RoundedCornerShape(10.dp)) {
+                                Text("720p", modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp), color = StudioCyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            }
+                        }
+                        Button(
+                            onClick = {
+                                scope.launch {
+                                    isGeneratingPlan = true
+                                    stage = "Preparing script"
+                                    status = "Generating scenes and narration…"
+                                    try {
+                                        jobJson = router.generateJobJson(topic.trim(), "preview_720p")
+                                        stage = "Script ready"
+                                        status = "Your video plan is ready. Review it, then render."
+                                    } catch (e: Exception) {
+                                        stage = "Needs attention"
+                                        status = "Script generation failed: ${e.message}"
+                                    } finally { isGeneratingPlan = false }
+                                }
+                            },
+                            enabled = !busy && topic.isNotBlank(),
+                            modifier = Modifier.fillMaxWidth().height(52.dp),
+                            shape = RoundedCornerShape(15.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = StudioAccent, disabledContainerColor = Color(0xFF3B3B55))
+                        ) {
+                            Text("✦   Generate video plan", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        }
                     }
                 }
-            )
-        }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = quality == "preview_720p",
-                    onClick = { quality = "preview_720p" },
-                    label = { Text("720p") }
-                )
-                FilterChip(
-                    selected = quality == "final_1080p",
-                    onClick = { quality = "final_1080p" },
-                    label = { Text("1080p") }
-                )
-                OutlinedButton(onClick = { folderPicker.launch(null) }) {
-                    Text(if (exportTreeUri.isBlank()) "Choose Folder" else "Change Folder")
-                }
-            }
 
-            OutlinedTextField(
-                value = topic,
-                onValueChange = { topic = it },
-                label = { Text("Reel Topic") },
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(
-                    enabled = !busy,
-                    onClick = {
-                        scope.launch {
-                            busy = true
-                            status = "Generating script JSON..."
-                            try {
-                                jobJson = router.generateJobJson(topic, quality)
-                                status = "Script ready. Review or tap Render."
-                            } catch (e: Exception) {
-                                status = "AI error: ${e.message}"
-                            } finally {
-                                busy = false
-                            }
-                        }
-                    },
-                    modifier = Modifier.weight(1f)
+                Card(
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(containerColor = StudioSurfaceRaised),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, StudioBorder)
                 ) {
-                    Text("Generate")
-                }
-
-                Button(
-                    enabled = !busy && jobJson.isNotBlank(),
-                    onClick = {
-                        scope.launch {
-                            busy = true
-                            try {
-                                val startMs = System.currentTimeMillis()
-                                status = "Uploading current_job.json..."
-                                ghClient.uploadJobJson("jobs/current_job.json", jobJson, "Update job from app")
-
-                                status = "Dispatching build-reel ($quality)..."
-                                ghClient.dispatchBuildReel(quality)
-
-                                val runId = ghClient.waitForLatestRunId(startMs)
-                                status = "Rendering + TTS in cloud (run #$runId)..."
-                                val conclusion = ghClient.pollRunConclusion(runId)
-                                if (conclusion != "success") {
-                                    status = "Render failed: $conclusion"
-                                    return@launch
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("02", color = StudioCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.width(10.dp))
+                            Text("Render your reel", color = StudioText, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Text("The renderer creates your scenes, voiceover and final MP4.", color = StudioMuted, fontSize = 12.sp, lineHeight = 18.sp)
+                        Button(
+                            onClick = {
+                                scope.launch {
+                                    isRendering = true
+                                    stage = "Uploading"
+                                    try {
+                                        status = "Sending your video plan to the renderer…"
+                                        val startMs = System.currentTimeMillis()
+                                        ghClient.uploadJobJson("jobs/current_job.json", jobJson, "Render video from Android studio")
+                                        stage = "Queueing render"
+                                        status = "Starting cloud render…"
+                                        ghClient.dispatchBuildReel("preview_720p")
+                                        val runId = ghClient.waitForLatestRunId(startMs)
+                                        stage = "Rendering"
+                                        status = "Rendering scenes and narration…"
+                                        val conclusion = ghClient.pollRunConclusion(runId)
+                                        if (conclusion != "success") {
+                                            stage = "Render failed"
+                                            status = "Cloud render finished with: $conclusion"
+                                            return@launch
+                                        }
+                                        stage = "Downloading"
+                                        status = "Downloading your finished MP4…"
+                                        val zipFile = File(context.cacheDir, "reel_${runId}.zip")
+                                        val rawMp4 = File(context.cacheDir, "reel_${runId}.mp4")
+                                        ghClient.downloadArtifactZip(runId, zipFile)
+                                        ghClient.extractMp4(zipFile, rawMp4)
+                                        val fileName = "motion_reel_${System.currentTimeMillis()}.mp4"
+                                        val savedUri = ExportHelper.saveMp4(context, rawMp4, exportTreeUri, fileName)
+                                        lastExportUri = savedUri
+                                        stage = "Complete"
+                                        status = "Your reel is ready and saved to your device."
+                                    } catch (e: Exception) {
+                                        stage = "Needs attention"
+                                        status = "Render error: ${e.message}"
+                                    } finally { isRendering = false }
                                 }
-
-                                val zipFile = File(context.cacheDir, "reel.zip")
-                                val rawMp4 = File(context.cacheDir, "output.mp4")
-                                status = "Downloading artifact..."
-                                ghClient.downloadArtifactZip(runId, zipFile)
-                                ghClient.extractMp4(zipFile, rawMp4)
-
-                                val fileName = "reel_${System.currentTimeMillis()}.mp4"
-                                val savedUri = ExportHelper.saveMp4(context, rawMp4, exportTreeUri, fileName)
-                                lastExportUri = savedUri
-                                status = "Saved to: $savedUri"
-                            } catch (e: Exception) {
-                                status = "Error: ${e.message}"
-                            } finally {
-                                busy = false
+                            },
+                            enabled = !busy && jobJson.isNotBlank(),
+                            modifier = Modifier.fillMaxWidth().height(52.dp),
+                            shape = RoundedCornerShape(15.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = StudioCyan, contentColor = Color(0xFF07131D), disabledContainerColor = Color(0xFF344452))
+                        ) {
+                            if (isRendering) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                                Spacer(Modifier.width(10.dp))
+                            }
+                            Text(if (isRendering) "Rendering…" else "▶   Render video", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(8.dp).clip(CircleShape).background(if (stage == "Complete") StudioCyan else StudioAccent))
+                            Spacer(Modifier.width(8.dp))
+                            Text(stage.uppercase(), color = StudioMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                        }
+                        Text(status, color = StudioText, fontSize = 12.sp, lineHeight = 18.sp)
+                        if (lastExportUri != null) {
+                            Divider(color = StudioBorder)
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        val intent = Intent(Intent.ACTION_VIEW).apply {
+                                            setDataAndType(lastExportUri, "video/mp4")
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        context.startActivity(Intent.createChooser(intent, "Preview reel"))
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) { Text("Preview") }
+                                Button(
+                                    onClick = {
+                                        val intent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "video/mp4"
+                                            putExtra(Intent.EXTRA_STREAM, lastExportUri)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        context.startActivity(Intent.createChooser(intent, "Share reel"))
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = StudioAccent)
+                                ) { Text("Share") }
                             }
                         }
-                    },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Render")
+                    }
                 }
-            }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(
-                    enabled = lastExportUri != null,
-                    onClick = {
-                        val uri = lastExportUri ?: return@OutlinedButton
-                        val intent = Intent(Intent.ACTION_VIEW).apply {
-                            setDataAndType(uri, "video/mp4")
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                Surface(
+                    color = StudioSurface,
+                    shape = RoundedCornerShape(18.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, StudioBorder)
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Export location", color = StudioText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Text(if (exportTreeUri.isBlank()) "Default: Downloads / Motion Studio" else "Custom folder selected", color = StudioMuted, fontSize = 11.sp)
+                            }
+                            OutlinedButton(onClick = { folderPicker.launch(null) }, shape = RoundedCornerShape(11.dp)) {
+                                Text("Choose", fontSize = 12.sp)
+                            }
                         }
-                        context.startActivity(Intent.createChooser(intent, "Preview Reel"))
-                    },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Preview")
+                    }
                 }
 
-                OutlinedButton(
-                    enabled = lastExportUri != null,
-                    onClick = {
-                        val uri = lastExportUri ?: return@OutlinedButton
-                        val intent = Intent(Intent.ACTION_SEND).apply {
-                            type = "video/mp4"
-                            putExtra(Intent.EXTRA_STREAM, uri)
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                Surface(
+                    color = StudioSurface,
+                    shape = RoundedCornerShape(18.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, StudioBorder)
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Advanced job JSON", color = StudioText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { showAdvanced = !showAdvanced }) {
+                                Text(if (showAdvanced) "Hide" else "Edit", color = StudioCyan)
+                            }
                         }
-                        context.startActivity(Intent.createChooser(intent, "Share Reel"))
-                    },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Share")
+                        if (showAdvanced) {
+                            OutlinedTextField(
+                                value = jobJson,
+                                onValueChange = { jobJson = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                minLines = 7,
+                                textStyle = androidx.compose.ui.text.TextStyle(fontSize = 11.sp, color = StudioText),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = studioFieldColors()
+                            )
+                        } else {
+                            Text(if (jobJson.isBlank()) "Generate a plan to see the scene data here." else "Scene plan generated. Open Edit to inspect or adjust the JSON.", color = StudioMuted, fontSize = 11.sp)
+                        }
+                    }
                 }
+
+                Text("MOTION STUDIO  •  CREATE WITH INTENTION", color = Color(0xFF64738D), fontSize = 9.sp, letterSpacing = 1.3.sp, modifier = Modifier.padding(bottom = 16.dp))
             }
-
-            OutlinedTextField(
-                value = jobJson,
-                onValueChange = { jobJson = it },
-                label = { Text("current_job.json") },
-                minLines = 8,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Text("Status: $status")
         }
     }
 }
+
+@Composable
+private fun KeyField(label: String, value: String, onValueChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        visualTransformation = PasswordVisualTransformation(),
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = true,
+        shape = RoundedCornerShape(13.dp),
+        colors = studioFieldColors()
+    )
+}
+
+@Composable
+private fun studioFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = StudioText,
+    unfocusedTextColor = StudioText,
+    focusedBorderColor = StudioAccent,
+    unfocusedBorderColor = StudioBorder,
+    focusedLabelColor = StudioAccent,
+    unfocusedLabelColor = StudioMuted,
+    cursorColor = StudioCyan
+)

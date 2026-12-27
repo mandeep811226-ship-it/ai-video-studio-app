@@ -21,6 +21,7 @@ class GitHubRenderClient(
 ) {
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
     private val base = "https://api.github.com/repos/$owner/$repo"
+    private val rendererBranch = "main"
 
     private fun authed(builder: Request.Builder): Request = builder
         .header("Authorization", "Bearer ${patProvider()}")
@@ -31,7 +32,7 @@ class GitHubRenderClient(
     suspend fun uploadJobJson(path: String, jobJson: String, message: String) = withContext(Dispatchers.IO) {
         // 1. Fetch existing sha if file exists
         var sha: String? = null
-        val getReq = authed(Request.Builder().url("$base/contents/$path?ref=main").get())
+        val getReq = authed(Request.Builder().url("$base/contents/$path?ref=$rendererBranch").get())
         http.newCall(getReq).execute().use { resp ->
             if (resp.isSuccessful) {
                 val body = resp.body?.string().orEmpty()
@@ -44,7 +45,7 @@ class GitHubRenderClient(
         val payload = JSONObject().apply {
             put("message", message)
             put("content", b64)
-            put("branch", "main")
+            put("branch", rendererBranch)
             if (sha != null) put("sha", sha)
         }
         val putReq = authed(
@@ -59,7 +60,7 @@ class GitHubRenderClient(
 
     suspend fun dispatchBuildReel(quality: String = "preview_720p") = withContext(Dispatchers.IO) {
         val payload = JSONObject().apply {
-            put("ref", "main")
+            put("ref", rendererBranch)
             put("inputs", JSONObject().put("quality", quality))
         }
         val req = authed(
@@ -81,7 +82,13 @@ class GitHubRenderClient(
                     for (i in 0 until runs.length()) {
                         val r = runs.getJSONObject(i)
                         val id = r.getLong("id")
-                        if (id > 0 && r.optString("event") == "workflow_dispatch") {
+                        val createdAt = r.optString("created_at")
+                        val createdMs = runCatching {
+                            java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US).apply {
+                                timeZone = java.util.TimeZone.getTimeZone("UTC")
+                            }.parse(createdAt)?.time ?: 0L
+                        }.getOrDefault(0L)
+                        if (id > 0 && r.optString("event") == "workflow_dispatch" && createdMs >= afterEpochMs - 5000L) {
                             return@withContext id
                         }
                     }
@@ -114,7 +121,16 @@ class GitHubRenderClient(
             if (!resp.isSuccessful) error("Artifacts list failed: ${resp.code}")
             val arr = JSONObject(resp.body?.string().orEmpty()).optJSONArray("artifacts") ?: JSONArray()
             if (arr.length() == 0) error("No artifacts found")
-            arr.getJSONObject(0).getLong("id")
+            var selectedId = -1L
+            for (i in 0 until arr.length()) {
+                val artifact = arr.getJSONObject(i)
+                if (artifact.optString("name") == "reel-output" && !artifact.optBoolean("expired", false)) {
+                    selectedId = artifact.getLong("id")
+                    break
+                }
+            }
+            if (selectedId <= 0L) error("The renderer did not publish a usable reel-output artifact")
+            selectedId
         }
 
         val dlReq = authed(Request.Builder().url("$base/actions/artifacts/$artifactId/zip").get())
@@ -129,14 +145,21 @@ class GitHubRenderClient(
     fun extractMp4(zipFile: File, outMp4: File) {
         ZipInputStream(zipFile.inputStream().buffered()).use { zis ->
             var entry = zis.nextEntry
+            var selected: ByteArray? = null
             while (entry != null) {
                 if (!entry.isDirectory && entry.name.endsWith(".mp4")) {
-                    outMp4.outputStream().use { zis.copyTo(it) }
-                    return
+                    val bytes = zis.readBytes()
+                    if (entry.name == "output/output.mp4" || entry.name.endsWith("/output.mp4")) {
+                        selected = bytes
+                        break
+                    }
+                    if (selected == null) selected = bytes
                 }
                 entry = zis.nextEntry
             }
+            val bytes = selected ?: error("No MP4 inside artifact zip")
+            require(bytes.size > 1024) { "Downloaded MP4 is unexpectedly small" }
+            outMp4.outputStream().use { it.write(bytes) }
         }
-        error("No MP4 inside artifact zip")
     }
 }
