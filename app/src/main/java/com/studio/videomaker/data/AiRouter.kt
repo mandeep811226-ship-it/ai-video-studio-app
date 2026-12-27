@@ -55,7 +55,7 @@ class AiRouter(private val vault: KeyVault, private val logger: EventLogger? = n
             .onSuccess { return@withContext validateAndNormalize(it, quality) }
             .onFailure { errors += "Gemini: ${it.message}" }
         if (vault.groqKey.isNotBlank()) runCatching {
-            callOpenAiCompatible("https://api.groq.com/openai/v1/chat/completions", vault.groqKey, "llama-3.3-70b-versatile", prompt)
+            callOpenAiCompatible("https://api.groq.com/openai/v1/chat/completions", vault.groqKey, "openai/gpt-oss-120b", prompt)
         }.onSuccess { return@withContext validateAndNormalize(it, quality) }
             .onFailure { errors += "Groq: ${it.message}" }
         if (vault.openRouterKey.isNotBlank()) {
