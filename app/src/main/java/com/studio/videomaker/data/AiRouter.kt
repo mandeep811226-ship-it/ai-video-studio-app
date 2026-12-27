@@ -8,8 +8,16 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.TimeUnit
 
-class AiRouter(private val vault: KeyVault, private val http: OkHttpClient = OkHttpClient()) {
+class AiRouter(private val vault: KeyVault, http: OkHttpClient = OkHttpClient()) {
+    // Bound provider latency so a stalled free-model route cannot leave generation hanging.
+    private val http = http.newBuilder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(35, TimeUnit.SECONDS)
+        .writeTimeout(20, TimeUnit.SECONDS)
+        .callTimeout(45, TimeUnit.SECONDS)
+        .build()
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
     private val supportedVisuals = setOf("sun","plant","leaf","droplet","bubble","co2","oxygen","glucose","chloroplast","arrow","molecule","particle","label","shape","gear","bar_chart")
     private val supportedMotions = setOf("pop","grow","pulse","rise","float","slide","orbit","breathe","sway","drift","fall","spring")
