@@ -11,13 +11,17 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
 import java.util.zip.ZipInputStream
 
 class GitHubRenderClient(
     private val owner: String,
     private val repo: String,
     private val patProvider: () -> String,
-    private val http: OkHttpClient = OkHttpClient()
+    private val http: OkHttpClient = OkHttpClient(),
+    private val workflowFile: String = "${workflowFile}"
 ) {
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
     private val base = "https://api.github.com/repos/$owner/$repo"
@@ -64,7 +68,7 @@ class GitHubRenderClient(
         }
         val req = authed(
             Request.Builder()
-                .url("$base/actions/workflows/build-reel.yml/dispatches")
+                .url("$base/actions/workflows/${workflowFile}/dispatches")
                 .post(payload.toString().toRequestBody(jsonMedia))
         )
         http.newCall(req).execute().use { resp ->
@@ -74,14 +78,24 @@ class GitHubRenderClient(
 
     suspend fun waitForLatestRunId(afterEpochMs: Long): Long = withContext(Dispatchers.IO) {
         repeat(20) {
-            val req = authed(Request.Builder().url("$base/actions/workflows/build-reel.yml/runs?per_page=5").get())
+            val req = authed(Request.Builder().url("$base/actions/workflows/${workflowFile}/runs?per_page=5").get())
             http.newCall(req).execute().use { resp ->
                 if (resp.isSuccessful) {
                     val runs = JSONObject(resp.body?.string().orEmpty()).optJSONArray("workflow_runs") ?: JSONArray()
                     for (i in 0 until runs.length()) {
                         val r = runs.getJSONObject(i)
-                        val id = r.getLong("id")
-                        if (id > 0 && r.optString("event") == "workflow_dispatch") {
+                        val id = r.optLong("id", 0L)
+                        val createdAt = r.optString("created_at")
+                        val createdAtMs = runCatching {
+                            SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
+                                timeZone = TimeZone.getTimeZone("UTC")
+                            }.parse(createdAt.take(19))?.time ?: 0L
+                        }.getOrDefault(0L)
+                        if (
+                            id > 0L &&
+                            r.optString("event") == "workflow_dispatch" &&
+                            createdAtMs >= afterEpochMs - 5_000L
+                        ) {
                             return@withContext id
                         }
                     }
