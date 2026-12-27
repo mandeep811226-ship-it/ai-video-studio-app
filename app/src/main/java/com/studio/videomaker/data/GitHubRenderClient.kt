@@ -98,7 +98,7 @@ class GitHubRenderClient(
                 .put("payload_sha256", request.payloadSha256))
         }
         val req = authed(Request.Builder()
-            .url("$base/actions/workflows/build-reel.yml/dispatches?return_run_details=true")
+            .url("$base/actions/workflows/build-reel.yml/dispatches")
             .post(payload.toString().toRequestBody(jsonMedia)))
         http.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) error("Dispatch failed: HTTP ${resp.code} ${resp.body?.string()}")
