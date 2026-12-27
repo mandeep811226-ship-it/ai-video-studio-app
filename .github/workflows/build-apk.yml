@@ -2,7 +2,7 @@ name: Build APK
 
 on:
   push:
-    branches: [ "main", "phase-5-ai-director-studio" ]
+    branches: [ "main", "phase-5-ai-director-studio", "phase-2-5-integrated" ]
   pull_request:
     branches: [ "main" ]
   workflow_dispatch:
