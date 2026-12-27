@@ -49,7 +49,8 @@ class AiRouter(private val vault: KeyVault, private val logger: EventLogger? = n
             - Vary positions, sizes, colors and motion. Use hook, explanation and takeaway.
             - Keep text concise, factual, readable and safe-area friendly.
         """.trimIndent()
-        logger?.log("INFO", "AI", "Plan generation started; configured providers: " + listOf("Gemini" to vault.geminiKey, "Groq" to vault.groqKey, "OpenRouter" to vault.openRouterKey).filter { it.second.isNotBlank() }.joinToString { it.first })\n        val errors = mutableListOf<String>()
+        logger?.log("INFO", "AI", "Plan generation started; configured providers: " + listOf("Gemini" to vault.geminiKey, "Groq" to vault.groqKey, "OpenRouter" to vault.openRouterKey).filter { it.second.isNotBlank() }.joinToString { it.first })
+        val errors = mutableListOf<String>()
         if (vault.geminiKey.isNotBlank()) runCatching { callGemini(vault.geminiKey, prompt) }
             .onSuccess { return@withContext validateAndNormalize(it, quality) }
             .onFailure { errors += "Gemini: ${it.message}" }
@@ -57,11 +58,21 @@ class AiRouter(private val vault: KeyVault, private val logger: EventLogger? = n
             callOpenAiCompatible("https://api.groq.com/openai/v1/chat/completions", vault.groqKey, "llama-3.3-70b-versatile", prompt)
         }.onSuccess { return@withContext validateAndNormalize(it, quality) }
             .onFailure { errors += "Groq: ${it.message}" }
-        if (vault.openRouterKey.isNotBlank()) runCatching {
-            callOpenAiCompatible("https://openrouter.ai/api/v1/chat/completions", vault.openRouterKey, "openrouter/free", prompt)
-        }.onSuccess { return@withContext validateAndNormalize(it, quality) }
-            .onFailure { errors += "OpenRouter: ${it.message}" }
-        logger?.log("ERROR", "AI", "All configured providers failed: ${errors.joinToString(" | ")}")\n        error("All AI providers failed validation or generation -> ${errors.joinToString(" | ")}")
+        if (vault.openRouterKey.isNotBlank()) {
+            val startedAt = System.currentTimeMillis()
+            logger?.log("INFO", "AI", "OpenRouter request started (model: openrouter/free)")
+            runCatching {
+                callOpenAiCompatible("https://openrouter.ai/api/v1/chat/completions", vault.openRouterKey, "openrouter/free", prompt)
+            }.onSuccess {
+                logger?.log("INFO", "AI", "OpenRouter response received in ${System.currentTimeMillis() - startedAt} ms")
+                return@withContext validateAndNormalize(it, quality)
+            }.onFailure {
+                logger?.log("ERROR", "AI", "OpenRouter request failed after ${System.currentTimeMillis() - startedAt} ms: ${it.message}")
+                errors += "OpenRouter: ${it.message}"
+            }
+        }
+        logger?.log("ERROR", "AI", "All configured providers failed: ${errors.joinToString(" | ")}")
+        error("All AI providers failed validation or generation -> ${errors.joinToString(" | ")}")
     }
 
     private fun validateAndNormalize(raw: String, quality: String): String {
