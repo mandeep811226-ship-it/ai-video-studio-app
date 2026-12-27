@@ -18,24 +18,55 @@ class AiRouter(
     suspend fun generateJobJson(topic: String, quality: String = "preview_720p"): String =
         withContext(Dispatchers.IO) {
             val prompt = """
-                Create a 3-scene 9:16 vertical short video plan for topic: "$topic".
-                Return ONLY valid JSON (no markdown, no explanation) matching this exact schema:
+                Create a 4-scene 9:16 vertical short video plan for topic: "$topic".
+                The renderer supports exactly these scene templates: hook_card, bullet_list, diagram_card, comparison.
+                Return ONLY valid JSON (no markdown, no explanation) matching this schema:
                 {
                   "job_id": "reel_app",
                   "aspect_ratio": "9:16",
                   "quality": "$quality",
-                  "theme": { "font_color": "white", "box_color": "black@0.65" },
+                  "mode": "motion",
+                  "theme": { "font_color": "white", "accent": "#8B7CFF", "bg_color": "#0F172A" },
                   "scenes": [
                     {
                       "id": 1,
-                      "duration_sec": 4,
-                      "caption": "short punchy caption",
-                      "image_prompt": "vertical 9:16 cinematic photography prompt",
-                      "image_url": "",
-                      "motion": "zoom_in"
+                      "duration_sec": 5,
+                      "template": "hook_card",
+                      "title": "A short, compelling opening hook",
+                      "bullets": [],
+                      "narration": "Natural spoken narration for this scene.",
+                      "sfx": "whoosh"
+                    },
+                    {
+                      "id": 2,
+                      "duration_sec": 5,
+                      "template": "bullet_list",
+                      "title": "One clear lesson",
+                      "bullets": ["Practical point one", "Practical point two", "Practical point three"],
+                      "narration": "Explain the practical points naturally.",
+                      "sfx": "pop"
+                    },
+                    {
+                      "id": 3,
+                      "duration_sec": 5,
+                      "template": "diagram_card",
+                      "title": "A simple process",
+                      "bullets": ["Step one", "Step two", "Step three"],
+                      "narration": "Explain the process in plain language.",
+                      "sfx": "chime"
+                    },
+                    {
+                      "id": 4,
+                      "duration_sec": 5,
+                      "template": "comparison",
+                      "title": "The takeaway",
+                      "bullets": ["Before: old approach", "After: better approach"],
+                      "narration": "Finish with a useful takeaway and a concise call to action.",
+                      "sfx": "pop"
                     }
                   ]
                 }
+                Requirements: use concise titles and bullets; write narration for every scene; keep total duration around 20 seconds; do not add unsupported fields or templates; use clear, accurate information and avoid fabricated statistics.
             """.trimIndent()
 
             val errors = mutableListOf<String>()
