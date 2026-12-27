@@ -304,16 +304,13 @@ fun StudioScreen(
                                     try {
                                         status = "Sending your video plan to the renderer…"
                                         val uploadStartedMs = System.currentTimeMillis()
-                                        ghClient.uploadJobJson("jobs/current_job.json", jobJson, "Render video from Android studio")
-                                        logger.log("SUCCESS", "GitHub", "Job JSON upload duration: ${System.currentTimeMillis() - uploadStartedMs}ms")
+                                        val renderRequest = ghClient.createRenderRequest(jobJson, "preview_720p")
+                                        logger.log("SUCCESS", "GitHub", "Immutable payload uploaded; request_id=${renderRequest.requestId}; sha256=${renderRequest.payloadSha256}; duration=${System.currentTimeMillis() - uploadStartedMs}ms")
                                         stage = "Queueing render"
                                         status = "Starting cloud render…"
                                         val dispatchStartedMs = System.currentTimeMillis()
-                                        ghClient.dispatchBuildReel("preview_720p")
-                                        logger.log("SUCCESS", "GitHub", "Workflow dispatch duration: ${System.currentTimeMillis() - dispatchStartedMs}ms")
-                                        val runMatchStartedMs = System.currentTimeMillis()
-                                        val runId = ghClient.waitForLatestRunId(pipelineStartedMs)
-                                        logger.log("SUCCESS", "GitHub", "Workflow run detected: " + runId + "; run-match duration: ${System.currentTimeMillis() - runMatchStartedMs}ms")
+                                        val runId = ghClient.dispatchBuildReel(renderRequest, "preview_720p")
+                                        logger.log("SUCCESS", "GitHub", "Exact workflow run received: run_id=$runId; request_id=${renderRequest.requestId}; dispatch duration=${System.currentTimeMillis() - dispatchStartedMs}ms")
                                         stage = "Rendering"
                                         status = "Rendering scenes and narration…"
                                         val renderWaitStartedMs = System.currentTimeMillis()
@@ -332,12 +329,14 @@ fun StudioScreen(
                                         ghClient.downloadArtifactZip(runId, zipFile)
                                         logger.log("SUCCESS", "Artifacts", "Artifact download duration: ${System.currentTimeMillis() - downloadStartedMs}ms; bytes: " + zipFile.length())
                                         val extractStartedMs = System.currentTimeMillis()
-                                        ghClient.extractMp4(zipFile, rawMp4)
-                                        logger.log("SUCCESS", "Artifacts", "MP4 extraction duration: ${System.currentTimeMillis() - extractStartedMs}ms; bytes: " + rawMp4.length())
+                                        ghClient.extractAndVerifyMp4(zipFile, rawMp4, renderRequest, runId)
+                                        logger.log("SUCCESS", "Artifacts", "Manifest identity verified for request_id=${renderRequest.requestId}, workflow_run_id=$runId; MP4 extraction duration: ${System.currentTimeMillis() - extractStartedMs}ms; bytes: " + rawMp4.length())
                                         val fileName = "motion_reel_${System.currentTimeMillis()}.mp4"
                                         val exportStartedMs = System.currentTimeMillis()
                                         val savedUri = ExportHelper.saveMp4(context, rawMp4, exportTreeUri, fileName)
                                         logger.log("SUCCESS", "Export", "Export duration: ${System.currentTimeMillis() - exportStartedMs}ms")
+                                        ghClient.deleteRequestBranch(renderRequest.branch)
+                                        logger.log("SUCCESS", "GitHub", "Cleaned request branch after verified export: ${renderRequest.branch}")
                                         lastExportUri = savedUri
                                         stage = "Complete"
                                         status = "Your reel is ready and saved to your device."
