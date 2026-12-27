@@ -21,7 +21,7 @@ class GitHubRenderClient(
 ) {
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
     private val base = "https://api.github.com/repos/$owner/$repo"
-    private val rendererBranch = "phase-5-ai-director-contract"
+    private val rendererBranch = "main"
 
     private fun authed(builder: Request.Builder): Request = builder
         .header("Authorization", "Bearer ${patProvider()}")
