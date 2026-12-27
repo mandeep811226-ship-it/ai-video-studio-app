@@ -150,7 +150,7 @@ class GitHubRenderClient(
     }
 
     /** Verify the manifest identity before writing the MP4 to an exportable path. */
-    fun extractAndVerifyMp4(zipFile: File, outMp4: File, request: RenderRequest) {
+    fun extractAndVerifyMp4(zipFile: File, outMp4: File, request: RenderRequest, expectedRunId: Long) {
         ZipInputStream(zipFile.inputStream().buffered()).use { zis ->
             var entry = zis.nextEntry
             var mp4Bytes: ByteArray? = null
@@ -171,8 +171,8 @@ class GitHubRenderClient(
             require(verifiedManifest.optString("payload_sha256") == request.payloadSha256) {
                 "Artifact payload digest mismatch; refusing to export unverified video"
             }
-            require(verifiedManifest.optString("workflow_run_id").isNotBlank()) {
-                "Artifact manifest is missing workflow_run_id"
+            require(verifiedManifest.optString("workflow_run_id") == expectedRunId.toString()) {
+                "Artifact workflow_run_id mismatch; refusing to export an artifact from another run"
             }
             val bytes = mp4Bytes ?: error("No expected output/output.mp4 inside artifact zip")
             require(bytes.size > 1024) { "Downloaded MP4 is unexpectedly small" }
