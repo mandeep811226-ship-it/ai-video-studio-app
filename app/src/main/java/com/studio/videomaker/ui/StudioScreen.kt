@@ -64,9 +64,16 @@ import com.studio.videomaker.data.AiRouter
 import com.studio.videomaker.data.ExportHelper
 import com.studio.videomaker.data.GitHubRenderClient
 import com.studio.videomaker.data.KeyVault
+import com.studio.videomaker.data.RenderRequest
 import com.studio.videomaker.data.EventLogger
 import kotlinx.coroutines.launch
 import java.io.File
+
+private const val ACTIVE_RENDER_PREFS = "motion_active_render"
+private const val PREF_REQUEST_ID = "request_id"
+private const val PREF_BRANCH = "branch"
+private const val PREF_DIGEST = "payload_sha256"
+private const val PREF_RUN_ID = "run_id"
 
 private val StudioBackground = Color(0xFF080D18)
 private val StudioSurface = Color(0xFF111A2B)
@@ -87,6 +94,13 @@ fun StudioScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val renderPrefs = remember(context) {
+        context.getSharedPreferences(ACTIVE_RENDER_PREFS, android.content.Context.MODE_PRIVATE)
+    }
+    var activeRequestId by remember { mutableStateOf(renderPrefs.getString(PREF_REQUEST_ID, "").orEmpty()) }
+    var activeBranch by remember { mutableStateOf(renderPrefs.getString(PREF_BRANCH, "").orEmpty()) }
+    var activeDigest by remember { mutableStateOf(renderPrefs.getString(PREF_DIGEST, "").orEmpty()) }
+    var activeRunId by remember { mutableStateOf(renderPrefs.getLong(PREF_RUN_ID, 0L)) }
 
     var showKeysDialog by remember { mutableStateOf(false) }
     var showLogsDialog by remember { mutableStateOf(false) }
@@ -98,12 +112,93 @@ fun StudioScreen(
     var exportTreeUri by remember { mutableStateOf(vault.exportTreeUri) }
     var topic by remember { mutableStateOf("") }
     var jobJson by remember { mutableStateOf("") }
-    var status by remember { mutableStateOf("Your studio is ready. Start with an idea.") }
+    var status by remember { mutableStateOf(if (activeRequestId.isNotBlank()) "A render request was restored. You can resume checking it." else "Your studio is ready. Start with an idea.") }
     var isGeneratingPlan by remember { mutableStateOf(false) }
     var isRendering by remember { mutableStateOf(false) }
     val busy = isGeneratingPlan || isRendering
-    var stage by remember { mutableStateOf("Ready") }
+    var stage by remember { mutableStateOf(if (activeRequestId.isNotBlank()) "Render saved" else "Ready") }
     var lastExportUri by remember { mutableStateOf<Uri?>(null) }
+
+    fun persistActiveRender(requestId: String, branch: String, digest: String, runId: Long) {
+        renderPrefs.edit().putString(PREF_REQUEST_ID, requestId).putString(PREF_BRANCH, branch)
+            .putString(PREF_DIGEST, digest).putLong(PREF_RUN_ID, runId).commit()
+        activeRequestId = requestId
+        activeBranch = branch
+        activeDigest = digest
+        activeRunId = runId
+    }
+
+    fun clearActiveRender() {
+        renderPrefs.edit().clear().commit()
+        activeRequestId = ""
+        activeBranch = ""
+        activeDigest = ""
+        activeRunId = 0L
+    }
+
+    suspend fun continueActiveRender() {
+        isRendering = true
+        val pipelineStartedMs = System.currentTimeMillis()
+        logger.log("INFO", "Render", "Render resume/check started")
+        try {
+            val request = if (activeRequestId.isBlank()) {
+                stage = "Uploading"
+                status = "Sending your video plan to the renderer…"
+                val created = ghClient.createRenderRequest(jobJson, "preview_720p")
+                persistActiveRender(created.requestId, created.branch, created.payloadSha256, 0L)
+                logger.log("SUCCESS", "GitHub", "Saved request_id=${created.requestId}; branch=${created.branch}; digest=${created.payloadSha256}")
+                created
+            } else {
+                require(activeBranch.isNotBlank() && activeDigest.isNotBlank()) { "Saved render metadata is incomplete." }
+                RenderRequest(activeRequestId, activeBranch, "jobs/requests/$activeRequestId.json", activeDigest)
+            }
+            var runId = activeRunId
+            if (runId <= 0L) {
+                stage = "Queueing render"
+                status = "Starting or resuming cloud render…"
+                runId = ghClient.dispatchBuildReel(request, "preview_720p")
+                persistActiveRender(request.requestId, request.branch, request.payloadSha256, runId)
+                logger.log("SUCCESS", "GitHub", "Saved workflow run_id=$runId for request_id=${request.requestId}")
+            }
+            stage = "Rendering"
+            status = "Checking GitHub run $runId…"
+            val waitStarted = System.currentTimeMillis()
+            val conclusion = ghClient.pollRunConclusion(runId)
+            logger.log(if (conclusion == "success") "SUCCESS" else "INFO", "Renderer",
+                "Workflow check result=$conclusion; wait_ms=${System.currentTimeMillis() - waitStarted}; run_id=$runId")
+            if (conclusion == "timeout") {
+                stage = "Still running"
+                status = "This check window ended. Your request ID, branch, digest and run ID remain saved. Tap Check run again."
+                return
+            }
+            if (conclusion != "success") {
+                stage = "Render failed"
+                status = "Cloud render finished with: $conclusion. Saved run details are retained."
+                return
+            }
+            stage = "Downloading"
+            status = "Downloading your finished MP4…"
+            val zipFile = File(context.cacheDir, "reel_${runId}.zip")
+            val rawMp4 = File(context.cacheDir, "reel_${runId}.mp4")
+            ghClient.downloadArtifactZip(runId, zipFile)
+            ghClient.extractAndVerifyMp4(zipFile, rawMp4, request, runId)
+            val fileName = "motion_reel_${System.currentTimeMillis()}.mp4"
+            val savedUri = ExportHelper.saveMp4(context, rawMp4, exportTreeUri, fileName)
+            runCatching { ghClient.deleteRequestBranch(request.branch) }
+                .onFailure { logger.log("WARN", "GitHub", "Export succeeded; branch cleanup failed: ${it.message}") }
+            lastExportUri = savedUri
+            clearActiveRender()
+            stage = "Complete"
+            status = "Your reel is ready and saved to your device."
+            logger.log("SUCCESS", "Export", "MP4 saved: $fileName; run_id=$runId; total_ms=${System.currentTimeMillis() - pipelineStartedMs}")
+        } catch (e: Exception) {
+            stage = "Needs attention"
+            status = "Render error: ${e.message}. Saved render details are retained when available."
+            logger.log("ERROR", "Render", "Pipeline failed: ${e.javaClass.simpleName}: ${e.message}")
+        } finally {
+            isRendering = false
+        }
+    }
 
     val folderPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
@@ -295,61 +390,8 @@ fun StudioScreen(
                         }
                         Text("The renderer creates your scenes, voiceover and final MP4.", color = StudioMuted, fontSize = 12.sp, lineHeight = 18.sp)
                         Button(
-                            onClick = {
-                                scope.launch {
-                                    isRendering = true
-                                    val pipelineStartedMs = System.currentTimeMillis()
-                                    logger.log("INFO", "Render", "Render pipeline started")
-                                    stage = "Uploading"
-                                    try {
-                                        status = "Sending your video plan to the renderer…"
-                                        val uploadStartedMs = System.currentTimeMillis()
-                                        val renderRequest = ghClient.createRenderRequest(jobJson, "preview_720p")
-                                        logger.log("SUCCESS", "GitHub", "Immutable payload uploaded; request_id=${renderRequest.requestId}; sha256=${renderRequest.payloadSha256}; duration=${System.currentTimeMillis() - uploadStartedMs}ms")
-                                        stage = "Queueing render"
-                                        status = "Starting cloud render…"
-                                        val dispatchStartedMs = System.currentTimeMillis()
-                                        val runId = ghClient.dispatchBuildReel(renderRequest, "preview_720p")
-                                        logger.log("SUCCESS", "GitHub", "Exact workflow run received: run_id=$runId; request_id=${renderRequest.requestId}; dispatch duration=${System.currentTimeMillis() - dispatchStartedMs}ms")
-                                        stage = "Rendering"
-                                        status = "Rendering scenes and narration…"
-                                        val renderWaitStartedMs = System.currentTimeMillis()
-                                        val conclusion = ghClient.pollRunConclusion(runId)
-                                        logger.log(if (conclusion == "success") "SUCCESS" else "ERROR", "Renderer", "Workflow conclusion: " + conclusion + "; queue+render wait: ${System.currentTimeMillis() - renderWaitStartedMs}ms; workflow_id: " + runId)
-                                        if (conclusion != "success") {
-                                            stage = "Render failed"
-                                            status = "Cloud render finished with: $conclusion"
-                                            return@launch
-                                        }
-                                        stage = "Downloading"
-                                        status = "Downloading your finished MP4…"
-                                        val zipFile = File(context.cacheDir, "reel_${runId}.zip")
-                                        val rawMp4 = File(context.cacheDir, "reel_${runId}.mp4")
-                                        val downloadStartedMs = System.currentTimeMillis()
-                                        ghClient.downloadArtifactZip(runId, zipFile)
-                                        logger.log("SUCCESS", "Artifacts", "Artifact download duration: ${System.currentTimeMillis() - downloadStartedMs}ms; bytes: " + zipFile.length())
-                                        val extractStartedMs = System.currentTimeMillis()
-                                        ghClient.extractAndVerifyMp4(zipFile, rawMp4, renderRequest, runId)
-                                        logger.log("SUCCESS", "Artifacts", "Manifest identity verified for request_id=${renderRequest.requestId}, workflow_run_id=$runId; MP4 extraction duration: ${System.currentTimeMillis() - extractStartedMs}ms; bytes: " + rawMp4.length())
-                                        val fileName = "motion_reel_${System.currentTimeMillis()}.mp4"
-                                        val exportStartedMs = System.currentTimeMillis()
-                                        val savedUri = ExportHelper.saveMp4(context, rawMp4, exportTreeUri, fileName)
-                                        logger.log("SUCCESS", "Export", "Export duration: ${System.currentTimeMillis() - exportStartedMs}ms")
-                                        runCatching { ghClient.deleteRequestBranch(renderRequest.branch) }
-                                            .onSuccess { logger.log("SUCCESS", "GitHub", "Cleaned request branch after verified export: ${renderRequest.branch}") }
-                                            .onFailure { logger.log("WARN", "GitHub", "Export succeeded but request branch cleanup failed; safe to clean later: " + it.message) }
-                                        lastExportUri = savedUri
-                                        stage = "Complete"
-                                        status = "Your reel is ready and saved to your device."
-                                        logger.log("SUCCESS", "Export", "MP4 saved: " + fileName + "; total pipeline duration: ${System.currentTimeMillis() - pipelineStartedMs}ms; workflow_id: " + runId)
-                                    } catch (e: Exception) {
-                                        stage = "Needs attention"
-                                        status = "Render error: ${e.message}"
-                                        logger.log("ERROR", "Render", "Pipeline failed: " + e.javaClass.simpleName + ": " + e.message)
-                                    } finally { isRendering = false }
-                                }
-                            },
-                            enabled = !busy && jobJson.isNotBlank(),
+                            onClick = { scope.launch { continueActiveRender() } },
+                            enabled = !busy && (jobJson.isNotBlank() || activeRequestId.isNotBlank()),
                             modifier = Modifier.fillMaxWidth().height(52.dp),
                             shape = RoundedCornerShape(15.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = StudioCyan, contentColor = Color(0xFF07131D), disabledContainerColor = Color(0xFF344452))
@@ -358,7 +400,14 @@ fun StudioScreen(
                                 CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
                                 Spacer(Modifier.width(10.dp))
                             }
-                            Text(if (isRendering) "Rendering…" else "▶   Render video", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text(
+                                when {
+                                    isRendering -> "Checking render…"
+                                    activeRequestId.isNotBlank() -> "▶   Resume saved render"
+                                    else -> "▶   Render video"
+                                },
+                                fontWeight = FontWeight.Bold, fontSize = 14.sp
+                            )
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(8.dp).clip(CircleShape).background(if (stage == "Complete") StudioCyan else StudioAccent))
@@ -366,6 +415,13 @@ fun StudioScreen(
                             Text(stage.uppercase(), color = StudioMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                         }
                         Text(status, color = StudioText, fontSize = 12.sp, lineHeight = 18.sp)
+                        if (activeRunId > 0L && !isRendering) {
+                            OutlinedButton(
+                                onClick = { scope.launch { continueActiveRender() } },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp)
+                            ) { Text("Check run again · #$activeRunId") }
+                        }
                         if (lastExportUri != null) {
                             Divider(color = StudioBorder)
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
