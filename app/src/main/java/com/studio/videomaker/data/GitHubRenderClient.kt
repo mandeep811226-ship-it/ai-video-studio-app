@@ -21,7 +21,8 @@ class GitHubRenderClient(
     private val repo: String,
     private val patProvider: () -> String,
     private val http: OkHttpClient = OkHttpClient(),
-    private val workflowFile: String = "build-reel.yml"
+    private val workflowFile: String = "build-reel.yml",
+    private val renderBranch: String = "phase-1-motion-renderer"
 ) {
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
     private val base = "https://api.github.com/repos/$owner/$repo"
@@ -35,11 +36,13 @@ class GitHubRenderClient(
     suspend fun uploadJobJson(path: String, jobJson: String, message: String) = withContext(Dispatchers.IO) {
         // 1. Fetch existing sha if file exists
         var sha: String? = null
-        val getReq = authed(Request.Builder().url("$base/contents/$path?ref=main").get())
+        val getReq = authed(Request.Builder().url("$base/contents/$path?ref=$renderBranch").get())
         http.newCall(getReq).execute().use { resp ->
             if (resp.isSuccessful) {
                 val body = resp.body?.string().orEmpty()
                 sha = JSONObject(body).optString("sha").takeIf { it.isNotBlank() }
+            } else if (resp.code != 404) {
+                error("Could not inspect render job: ${resp.code} ${resp.body?.string()}")
             }
         }
 
@@ -48,7 +51,7 @@ class GitHubRenderClient(
         val payload = JSONObject().apply {
             put("message", message)
             put("content", b64)
-            put("branch", "main")
+            put("branch", renderBranch)
             if (sha != null) put("sha", sha)
         }
         val putReq = authed(
@@ -63,7 +66,7 @@ class GitHubRenderClient(
 
     suspend fun dispatchBuildReel(quality: String = "preview_720p") = withContext(Dispatchers.IO) {
         val payload = JSONObject().apply {
-            put("ref", "main")
+            put("ref", renderBranch)
             put("inputs", JSONObject().put("quality", quality))
         }
         val req = authed(
@@ -94,7 +97,7 @@ class GitHubRenderClient(
                         if (
                             id > 0L &&
                             r.optString("event") == "workflow_dispatch" &&
-                            createdAtMs >= afterEpochMs - 5_000L
+                            createdAtMs >= afterEpochMs - 1_000L
                         ) {
                             return@withContext id
                         }
@@ -127,8 +130,11 @@ class GitHubRenderClient(
         val artifactId = http.newCall(listReq).execute().use { resp ->
             if (!resp.isSuccessful) error("Artifacts list failed: ${resp.code}")
             val arr = JSONObject(resp.body?.string().orEmpty()).optJSONArray("artifacts") ?: JSONArray()
-            if (arr.length() == 0) error("No artifacts found")
-            arr.getJSONObject(0).getLong("id")
+            val artifact = (0 until arr.length())
+                .map { arr.getJSONObject(it) }
+                .firstOrNull { it.optString("name") == "reel-output" && !it.optBoolean("expired", false) }
+                ?: error("No unexpired reel-output artifact found")
+            artifact.getLong("id")
         }
 
         val dlReq = authed(Request.Builder().url("$base/actions/artifacts/$artifactId/zip").get())
