@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,6 +53,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import com.studio.videomaker.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -186,11 +189,11 @@ fun StudioScreen(
                 TopAppBar(
                     title = {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Box(
-                                modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))
-                                    .background(Brush.linearGradient(listOf(StudioAccent, StudioCyan))),
-                                contentAlignment = Alignment.Center
-                            ) { Text("✦", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+                            Image(
+                                painter = painterResource(R.drawable.ic_motion_logo),
+                                contentDescription = "MOTION app logo",
+                                modifier = Modifier.size(38.dp).clip(RoundedCornerShape(11.dp))
+                            )
                             Column {
                                 Text("MOTION", color = StudioText, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
                                 Text("AI VIDEO STUDIO", color = StudioMuted, fontSize = 9.sp, letterSpacing = 1.6.sp)
