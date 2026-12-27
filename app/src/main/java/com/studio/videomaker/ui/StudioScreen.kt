@@ -176,7 +176,7 @@ fun StudioScreen(
                 clearActiveRender()
                 val readableConclusion = conclusion.replaceFirstChar { it.uppercase() }
                 stage = if (conclusion == "cancelled") "Render cancelled" else "Render failed"
-                status = "Cloud render $readableConclusion (run #$runId). The saved request was cleared; you can start a new video.
+                status = "Cloud render $readableConclusion (run #$runId). The saved request was cleared; you can start a new video."
                 logger.log("WARN", "Renderer", "Terminal workflow conclusion=$conclusion; cleared saved request; run_id=$runId")
                 return
             }
