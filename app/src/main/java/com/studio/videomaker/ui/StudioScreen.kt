@@ -257,12 +257,14 @@ fun StudioScreen(
                                     isGeneratingPlan = true
                                     stage = "Preparing script"
                                     status = "Generating scenes and narration…"
+                                    val planStartedMs = System.currentTimeMillis()
                                     logger.log("INFO", "AI", "Plan generation started")
                                     try {
                                         jobJson = router.generateJobJson(topic.trim(), "preview_720p")
+                                        val planDurationMs = System.currentTimeMillis() - planStartedMs
                                         stage = "Script ready"
                                         status = "Your video plan is ready. Review it, then render."
-                                        logger.log("SUCCESS", "AI", "Plan generated; JSON characters: " + jobJson.length)
+                                        logger.log("SUCCESS", "AI", "Plan generated in ${planDurationMs}ms; JSON characters: " + jobJson.length)
                                     } catch (e: Exception) {
                                         stage = "Needs attention"
                                         status = "Script generation failed: ${e.message}"
@@ -296,23 +298,27 @@ fun StudioScreen(
                             onClick = {
                                 scope.launch {
                                     isRendering = true
+                                    val pipelineStartedMs = System.currentTimeMillis()
                                     logger.log("INFO", "Render", "Render pipeline started")
                                     stage = "Uploading"
                                     try {
                                         status = "Sending your video plan to the renderer…"
-                                        val startMs = System.currentTimeMillis()
+                                        val uploadStartedMs = System.currentTimeMillis()
                                         ghClient.uploadJobJson("jobs/current_job.json", jobJson, "Render video from Android studio")
-                                        logger.log("SUCCESS", "GitHub", "Job JSON uploaded")
+                                        logger.log("SUCCESS", "GitHub", "Job JSON upload duration: ${System.currentTimeMillis() - uploadStartedMs}ms")
                                         stage = "Queueing render"
                                         status = "Starting cloud render…"
+                                        val dispatchStartedMs = System.currentTimeMillis()
                                         ghClient.dispatchBuildReel("preview_720p")
-                                        logger.log("SUCCESS", "GitHub", "Workflow dispatch accepted")
-                                        val runId = ghClient.waitForLatestRunId(startMs)
-                                        logger.log("SUCCESS", "GitHub", "Workflow run detected: " + runId)
+                                        logger.log("SUCCESS", "GitHub", "Workflow dispatch duration: ${System.currentTimeMillis() - dispatchStartedMs}ms")
+                                        val runMatchStartedMs = System.currentTimeMillis()
+                                        val runId = ghClient.waitForLatestRunId(pipelineStartedMs)
+                                        logger.log("SUCCESS", "GitHub", "Workflow run detected: " + runId + "; run-match duration: ${System.currentTimeMillis() - runMatchStartedMs}ms")
                                         stage = "Rendering"
                                         status = "Rendering scenes and narration…"
+                                        val renderWaitStartedMs = System.currentTimeMillis()
                                         val conclusion = ghClient.pollRunConclusion(runId)
-                                        logger.log(if (conclusion == "success") "SUCCESS" else "ERROR", "Renderer", "Workflow conclusion: " + conclusion)
+                                        logger.log(if (conclusion == "success") "SUCCESS" else "ERROR", "Renderer", "Workflow conclusion: " + conclusion + "; queue+render wait: ${System.currentTimeMillis() - renderWaitStartedMs}ms; workflow_id: " + runId)
                                         if (conclusion != "success") {
                                             stage = "Render failed"
                                             status = "Cloud render finished with: $conclusion"
@@ -322,16 +328,20 @@ fun StudioScreen(
                                         status = "Downloading your finished MP4…"
                                         val zipFile = File(context.cacheDir, "reel_${runId}.zip")
                                         val rawMp4 = File(context.cacheDir, "reel_${runId}.mp4")
+                                        val downloadStartedMs = System.currentTimeMillis()
                                         ghClient.downloadArtifactZip(runId, zipFile)
-                                        logger.log("SUCCESS", "Artifacts", "Artifact downloaded; bytes: " + zipFile.length())
+                                        logger.log("SUCCESS", "Artifacts", "Artifact download duration: ${System.currentTimeMillis() - downloadStartedMs}ms; bytes: " + zipFile.length())
+                                        val extractStartedMs = System.currentTimeMillis()
                                         ghClient.extractMp4(zipFile, rawMp4)
-                                        logger.log("SUCCESS", "Artifacts", "MP4 extracted; bytes: " + rawMp4.length())
+                                        logger.log("SUCCESS", "Artifacts", "MP4 extraction duration: ${System.currentTimeMillis() - extractStartedMs}ms; bytes: " + rawMp4.length())
                                         val fileName = "motion_reel_${System.currentTimeMillis()}.mp4"
+                                        val exportStartedMs = System.currentTimeMillis()
                                         val savedUri = ExportHelper.saveMp4(context, rawMp4, exportTreeUri, fileName)
+                                        logger.log("SUCCESS", "Export", "Export duration: ${System.currentTimeMillis() - exportStartedMs}ms")
                                         lastExportUri = savedUri
                                         stage = "Complete"
                                         status = "Your reel is ready and saved to your device."
-                                        logger.log("SUCCESS", "Export", "MP4 saved: " + fileName)
+                                        logger.log("SUCCESS", "Export", "MP4 saved: " + fileName + "; total pipeline duration: ${System.currentTimeMillis() - pipelineStartedMs}ms; workflow_id: " + runId)
                                     } catch (e: Exception) {
                                         stage = "Needs attention"
                                         status = "Render error: ${e.message}"
