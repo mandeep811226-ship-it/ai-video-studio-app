@@ -11,7 +11,16 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.security.MessageDigest
+import java.util.UUID
 import java.util.zip.ZipInputStream
+
+data class RenderRequest(
+    val requestId: String,
+    val branch: String,
+    val jobPath: String,
+    val payloadSha256: String
+)
 
 class GitHubRenderClient(
     private val owner: String,
@@ -26,88 +35,87 @@ class GitHubRenderClient(
     private fun authed(builder: Request.Builder): Request = builder
         .header("Authorization", "Bearer ${patProvider()}")
         .header("Accept", "application/vnd.github+json")
-        .header("X-GitHub-Api-Version", "2022-11-28")
+        .header("X-GitHub-Api-Version", "2026-03-10")
         .build()
 
-    suspend fun uploadJobJson(path: String, jobJson: String, message: String) = withContext(Dispatchers.IO) {
-        // 1. Fetch existing sha if file exists
-        var sha: String? = null
-        val getReq = authed(Request.Builder().url("$base/contents/$path?ref=$rendererBranch").get())
-        http.newCall(getReq).execute().use { resp ->
-            if (resp.isSuccessful) {
-                val body = resp.body?.string().orEmpty()
-                sha = JSONObject(body).optString("sha").takeIf { it.isNotBlank() }
-            }
+    private fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256")
+        .digest(bytes).joinToString("") { "%02x".format(it) }
+
+    /**
+     * Creates a request-specific branch from the current main head and writes
+     * an immutable payload. The branch is intentionally retained on failure
+     * so the exact request can be diagnosed or retried.
+     */
+    suspend fun createRenderRequest(jobJson: String, quality: String): RenderRequest = withContext(Dispatchers.IO) {
+        require(quality == "preview_720p" || quality == "final_1080p") { "Unsupported render quality" }
+        val requestId = UUID.randomUUID().toString()
+        val branch = "render-request-$requestId"
+        val jobPath = "jobs/requests/$requestId.json"
+        val job = JSONObject(jobJson).put("request_id", requestId).put("quality", quality)
+        val bytes = job.toString(2).toByteArray(Charsets.UTF_8)
+        val digest = sha256(bytes)
+
+        val mainRefReq = authed(Request.Builder().url("$base/git/ref/heads/$rendererBranch").get())
+        val mainSha = http.newCall(mainRefReq).execute().use { resp ->
+            if (!resp.isSuccessful) error("Could not read renderer main ref: HTTP ${resp.code}")
+            JSONObject(resp.body?.string().orEmpty()).getJSONObject("object").getString("sha")
         }
 
-        // 2. PUT updated Base64 content
-        val b64 = Base64.encodeToString(jobJson.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-        val payload = JSONObject().apply {
-            put("message", message)
-            put("content", b64)
-            put("branch", rendererBranch)
-            if (sha != null) put("sha", sha)
+        val createRefBody = JSONObject()
+            .put("ref", "refs/heads/$branch")
+            .put("sha", mainSha)
+        val createRefReq = authed(Request.Builder().url("$base/git/refs")
+            .post(createRefBody.toString().toRequestBody(jsonMedia)))
+        http.newCall(createRefReq).execute().use { resp ->
+            if (!resp.isSuccessful) error("Could not create immutable render branch: HTTP ${resp.code} ${resp.body?.string()}")
         }
-        val putReq = authed(
-            Request.Builder()
-                .url("$base/contents/$path")
-                .put(payload.toString().toRequestBody(jsonMedia))
-        )
-        http.newCall(putReq).execute().use { resp ->
-            if (!resp.isSuccessful) error("Upload failed: ${resp.code} ${resp.body?.string()}")
+
+        try {
+            val putBody = JSONObject()
+                .put("message", "MOTION render request $requestId")
+                .put("content", Base64.encodeToString(bytes, Base64.NO_WRAP))
+                .put("branch", branch)
+            val putReq = authed(Request.Builder().url("$base/contents/$jobPath")
+                .put(putBody.toString().toRequestBody(jsonMedia)))
+            http.newCall(putReq).execute().use { resp ->
+                if (!resp.isSuccessful) error("Request payload upload failed: HTTP ${resp.code} ${resp.body?.string()}")
+            }
+        } catch (e: Exception) {
+            // Best-effort rollback; preserve the original upload error.
+            runCatching { deleteRequestBranch(branch) }
+            throw e
         }
+        RenderRequest(requestId, branch, jobPath, digest)
     }
 
-    suspend fun dispatchBuildReel(quality: String = "preview_720p") = withContext(Dispatchers.IO) {
+    suspend fun dispatchBuildReel(request: RenderRequest, quality: String): Long = withContext(Dispatchers.IO) {
         val payload = JSONObject().apply {
-            put("ref", rendererBranch)
-            put("inputs", JSONObject().put("quality", quality))
+            put("ref", request.branch)
+            put("inputs", JSONObject()
+                .put("quality", quality)
+                .put("request_id", request.requestId)
+                .put("job_path", request.jobPath)
+                .put("payload_sha256", request.payloadSha256))
         }
-        val req = authed(
-            Request.Builder()
-                .url("$base/actions/workflows/build-reel.yml/dispatches")
-                .post(payload.toString().toRequestBody(jsonMedia))
-        )
+        val req = authed(Request.Builder()
+            .url("$base/actions/workflows/build-reel.yml/dispatches")
+            .post(payload.toString().toRequestBody(jsonMedia)))
         http.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) error("Dispatch failed: ${resp.code} ${resp.body?.string()}")
+            if (!resp.isSuccessful) error("Dispatch failed: HTTP ${resp.code} ${resp.body?.string()}")
+            val runId = JSONObject(resp.body?.string().orEmpty()).optLong("workflow_run_id", 0L)
+            if (runId <= 0L) error("GitHub accepted dispatch but did not return workflow_run_id; refusing ambiguous run matching")
+            runId
         }
-    }
-
-    suspend fun waitForLatestRunId(afterEpochMs: Long): Long = withContext(Dispatchers.IO) {
-        repeat(20) {
-            val req = authed(Request.Builder().url("$base/actions/workflows/build-reel.yml/runs?per_page=5").get())
-            http.newCall(req).execute().use { resp ->
-                if (resp.isSuccessful) {
-                    val runs = JSONObject(resp.body?.string().orEmpty()).optJSONArray("workflow_runs") ?: JSONArray()
-                    for (i in 0 until runs.length()) {
-                        val r = runs.getJSONObject(i)
-                        val id = r.getLong("id")
-                        val createdAt = r.optString("created_at")
-                        val createdMs = runCatching {
-                            java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US).apply {
-                                timeZone = java.util.TimeZone.getTimeZone("UTC")
-                            }.parse(createdAt)?.time ?: 0L
-                        }.getOrDefault(0L)
-                        if (id > 0 && r.optString("event") == "workflow_dispatch" && createdMs >= afterEpochMs - 5000L) {
-                            return@withContext id
-                        }
-                    }
-                }
-            }
-            delay(3_000)
-        }
-        error("Timed out waiting for workflow run")
     }
 
     suspend fun pollRunConclusion(runId: Long): String = withContext(Dispatchers.IO) {
-        repeat(120) { // up to ~10 minutes
+        repeat(120) {
             val req = authed(Request.Builder().url("$base/actions/runs/$runId").get())
             http.newCall(req).execute().use { resp ->
-                if (resp.isSuccessful) {
-                    val obj = JSONObject(resp.body?.string().orEmpty())
-                    if (obj.optString("status") == "completed") {
-                        return@withContext obj.optString("conclusion", "unknown")
-                    }
+                if (!resp.isSuccessful) error("Run status lookup failed: HTTP ${resp.code}")
+                val obj = JSONObject(resp.body?.string().orEmpty())
+                if (obj.optString("status") == "completed") {
+                    return@withContext obj.optString("conclusion", "unknown")
                 }
             }
             delay(5_000)
@@ -120,7 +128,6 @@ class GitHubRenderClient(
         val artifactId = http.newCall(listReq).execute().use { resp ->
             if (!resp.isSuccessful) error("Artifacts list failed: ${resp.code}")
             val arr = JSONObject(resp.body?.string().orEmpty()).optJSONArray("artifacts") ?: JSONArray()
-            if (arr.length() == 0) error("No artifacts found")
             var selectedId = -1L
             for (i in 0 until arr.length()) {
                 val artifact = arr.getJSONObject(i)
@@ -142,24 +149,42 @@ class GitHubRenderClient(
         }
     }
 
-    fun extractMp4(zipFile: File, outMp4: File) {
+    /** Verify the manifest identity before writing the MP4 to an exportable path. */
+    fun extractAndVerifyMp4(zipFile: File, outMp4: File, request: RenderRequest, expectedRunId: Long) {
         ZipInputStream(zipFile.inputStream().buffered()).use { zis ->
             var entry = zis.nextEntry
-            var selected: ByteArray? = null
+            var mp4Bytes: ByteArray? = null
+            var manifest: JSONObject? = null
             while (entry != null) {
-                if (!entry.isDirectory && entry.name.endsWith(".mp4")) {
-                    val bytes = zis.readBytes()
-                    if (entry.name == "output/output.mp4" || entry.name.endsWith("/output.mp4")) {
-                        selected = bytes
-                        break
+                if (!entry.isDirectory) {
+                    when {
+                        entry.name == "output/manifest.json" -> manifest = JSONObject(String(zis.readBytes(), Charsets.UTF_8))
+                        entry.name == "output/output.mp4" || entry.name.endsWith("/output.mp4") -> mp4Bytes = zis.readBytes()
                     }
-                    if (selected == null) selected = bytes
                 }
                 entry = zis.nextEntry
             }
-            val bytes = selected ?: error("No MP4 inside artifact zip")
+            val verifiedManifest = manifest ?: error("Artifact is missing output/manifest.json")
+            require(verifiedManifest.optString("request_id") == request.requestId) {
+                "Artifact request_id mismatch; refusing to export another request's video"
+            }
+            require(verifiedManifest.optString("payload_sha256") == request.payloadSha256) {
+                "Artifact payload digest mismatch; refusing to export unverified video"
+            }
+            require(verifiedManifest.optString("workflow_run_id") == expectedRunId.toString()) {
+                "Artifact workflow_run_id mismatch; refusing to export an artifact from another run"
+            }
+            val bytes = mp4Bytes ?: error("No expected output/output.mp4 inside artifact zip")
             require(bytes.size > 1024) { "Downloaded MP4 is unexpectedly small" }
             outMp4.outputStream().use { it.write(bytes) }
+        }
+    }
+
+    suspend fun deleteRequestBranch(branch: String) = withContext(Dispatchers.IO) {
+        require(branch.startsWith("render-request-")) { "Refusing to delete a non-request branch" }
+        val req = authed(Request.Builder().url("$base/git/refs/heads/$branch").delete())
+        http.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful && resp.code != 404) error("Request branch cleanup failed: HTTP ${resp.code}")
         }
     }
 }
