@@ -335,8 +335,9 @@ fun StudioScreen(
                                         val exportStartedMs = System.currentTimeMillis()
                                         val savedUri = ExportHelper.saveMp4(context, rawMp4, exportTreeUri, fileName)
                                         logger.log("SUCCESS", "Export", "Export duration: ${System.currentTimeMillis() - exportStartedMs}ms")
-                                        ghClient.deleteRequestBranch(renderRequest.branch)
-                                        logger.log("SUCCESS", "GitHub", "Cleaned request branch after verified export: ${renderRequest.branch}")
+                                        runCatching { ghClient.deleteRequestBranch(renderRequest.branch) }
+                                            .onSuccess { logger.log("SUCCESS", "GitHub", "Cleaned request branch after verified export: ${renderRequest.branch}") }
+                                            .onFailure { logger.log("WARN", "GitHub", "Export succeeded but request branch cleanup failed; safe to clean later: " + it.message) }
                                         lastExportUri = savedUri
                                         stage = "Complete"
                                         status = "Your reel is ready and saved to your device."
