@@ -8,8 +8,16 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.TimeUnit
 
-class AiRouter(private val vault: KeyVault, private val http: OkHttpClient = OkHttpClient()) {
+class AiRouter(private val vault: KeyVault, private val logger: EventLogger? = null, http: OkHttpClient = OkHttpClient()) {
+    // Bound provider latency so a stalled free-model route cannot leave generation hanging.
+    private val http = http.newBuilder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(35, TimeUnit.SECONDS)
+        .writeTimeout(20, TimeUnit.SECONDS)
+        .callTimeout(45, TimeUnit.SECONDS)
+        .build()
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
     private val supportedVisuals = setOf("sun","plant","leaf","droplet","bubble","co2","oxygen","glucose","chloroplast","arrow","molecule","particle","label","shape","gear","bar_chart")
     private val supportedMotions = setOf("pop","grow","pulse","rise","float","slide","orbit","breathe","sway","drift","fall","spring")
@@ -41,6 +49,7 @@ class AiRouter(private val vault: KeyVault, private val http: OkHttpClient = OkH
             - Vary positions, sizes, colors and motion. Use hook, explanation and takeaway.
             - Keep text concise, factual, readable and safe-area friendly.
         """.trimIndent()
+        logger?.log("INFO", "AI", "Plan generation started; configured providers: " + listOf("Gemini" to vault.geminiKey, "Groq" to vault.groqKey, "OpenRouter" to vault.openRouterKey).filter { it.second.isNotBlank() }.joinToString { it.first })
         val errors = mutableListOf<String>()
         if (vault.geminiKey.isNotBlank()) runCatching { callGemini(vault.geminiKey, prompt) }
             .onSuccess { return@withContext validateAndNormalize(it, quality) }
@@ -49,10 +58,20 @@ class AiRouter(private val vault: KeyVault, private val http: OkHttpClient = OkH
             callOpenAiCompatible("https://api.groq.com/openai/v1/chat/completions", vault.groqKey, "llama-3.3-70b-versatile", prompt)
         }.onSuccess { return@withContext validateAndNormalize(it, quality) }
             .onFailure { errors += "Groq: ${it.message}" }
-        if (vault.openRouterKey.isNotBlank()) runCatching {
-            callOpenAiCompatible("https://openrouter.ai/api/v1/chat/completions", vault.openRouterKey, "openrouter/free", prompt)
-        }.onSuccess { return@withContext validateAndNormalize(it, quality) }
-            .onFailure { errors += "OpenRouter: ${it.message}" }
+        if (vault.openRouterKey.isNotBlank()) {
+            val startedAt = System.currentTimeMillis()
+            logger?.log("INFO", "AI", "OpenRouter request started (model: openrouter/free)")
+            runCatching {
+                callOpenAiCompatible("https://openrouter.ai/api/v1/chat/completions", vault.openRouterKey, "openrouter/free", prompt)
+            }.onSuccess {
+                logger?.log("INFO", "AI", "OpenRouter response received in ${System.currentTimeMillis() - startedAt} ms")
+                return@withContext validateAndNormalize(it, quality)
+            }.onFailure {
+                logger?.log("ERROR", "AI", "OpenRouter request failed after ${System.currentTimeMillis() - startedAt} ms: ${it.message}")
+                errors += "OpenRouter: ${it.message}"
+            }
+        }
+        logger?.log("ERROR", "AI", "All configured providers failed: ${errors.joinToString(" | ")}")
         error("All AI providers failed validation or generation -> ${errors.joinToString(" | ")}")
     }
 
