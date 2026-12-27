@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" role="img" aria-labelledby="title">
+  <title id="title">MOTION — AI Video Studio</title>
+  <rect width="108" height="108" rx="18" fill="#080D18"/>
+  <rect x="13" y="13" width="82" height="82" rx="5" fill="#182844"/>
+  <path d="M25 72V35q0-4 4-4h7l18 21 18-21h7q4 0 4 4v37H70V49L54 67 38 49v23z" fill="#55D6E8"/>
+  <path d="M45 76h17l-8.5 12z" fill="#8B7CFF"/>
+  <path d="M48 37v22l19-11z" fill="#F3F6FC"/>
+</svg>
