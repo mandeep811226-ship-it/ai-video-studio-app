@@ -21,6 +21,7 @@ class GitHubRenderClient(
 ) {
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
     private val base = "https://api.github.com/repos/$owner/$repo"
+    private val rendererBranch = "phase-5-ai-director-contract"
 
     private fun authed(builder: Request.Builder): Request = builder
         .header("Authorization", "Bearer ${patProvider()}")
@@ -31,7 +32,7 @@ class GitHubRenderClient(
     suspend fun uploadJobJson(path: String, jobJson: String, message: String) = withContext(Dispatchers.IO) {
         // 1. Fetch existing sha if file exists
         var sha: String? = null
-        val getReq = authed(Request.Builder().url("$base/contents/$path?ref=main").get())
+        val getReq = authed(Request.Builder().url("$base/contents/$path?ref=$rendererBranch").get())
         http.newCall(getReq).execute().use { resp ->
             if (resp.isSuccessful) {
                 val body = resp.body?.string().orEmpty()
@@ -44,7 +45,7 @@ class GitHubRenderClient(
         val payload = JSONObject().apply {
             put("message", message)
             put("content", b64)
-            put("branch", "main")
+            put("branch", rendererBranch)
             if (sha != null) put("sha", sha)
         }
         val putReq = authed(
@@ -59,7 +60,7 @@ class GitHubRenderClient(
 
     suspend fun dispatchBuildReel(quality: String = "preview_720p") = withContext(Dispatchers.IO) {
         val payload = JSONObject().apply {
-            put("ref", "main")
+            put("ref", rendererBranch)
             put("inputs", JSONObject().put("quality", quality))
         }
         val req = authed(
@@ -120,7 +121,16 @@ class GitHubRenderClient(
             if (!resp.isSuccessful) error("Artifacts list failed: ${resp.code}")
             val arr = JSONObject(resp.body?.string().orEmpty()).optJSONArray("artifacts") ?: JSONArray()
             if (arr.length() == 0) error("No artifacts found")
-            arr.getJSONObject(0).getLong("id")
+            var selectedId = -1L
+            for (i in 0 until arr.length()) {
+                val artifact = arr.getJSONObject(i)
+                if (artifact.optString("name") == "reel-output" && !artifact.optBoolean("expired", false)) {
+                    selectedId = artifact.getLong("id")
+                    break
+                }
+            }
+            if (selectedId <= 0L) error("The renderer did not publish a usable reel-output artifact")
+            selectedId
         }
 
         val dlReq = authed(Request.Builder().url("$base/actions/artifacts/$artifactId/zip").get())
