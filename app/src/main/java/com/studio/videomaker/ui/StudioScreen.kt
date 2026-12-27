@@ -90,6 +90,7 @@ fun StudioScreen(
 
     var showKeysDialog by remember { mutableStateOf(false) }
     var showLogsDialog by remember { mutableStateOf(false) }
+    var showClearLogsConfirmation by remember { mutableStateOf(false) }
     var showAdvanced by remember { mutableStateOf(false) }
     var pat by remember { mutableStateOf(vault.githubPat) }
     var gemini by remember { mutableStateOf(vault.geminiKey) }
@@ -125,8 +126,23 @@ fun StudioScreen(
             confirmButton = { TextButton(onClick = {
                 val send = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, logger.all()) }
                 context.startActivity(Intent.createChooser(send, "Share diagnostic logs"))
-            }) { Text("Share logs") } },
-            dismissButton = { TextButton(onClick = { logger.clear(); logger.log("INFO", "Diagnostics", "Log history cleared"); showLogsDialog = false }) { Text("Clear") } }
+            }) { Text("Export / share") } },
+            dismissButton = { TextButton(onClick = { showClearLogsConfirmation = true }) { Text("Clear history") } }
+        )
+    }
+
+    if (showClearLogsConfirmation) {
+        AlertDialog(
+            onDismissRequest = { showClearLogsConfirmation = false },
+            title = { Text("Clear diagnostic history?") },
+            text = { Text("This permanently removes saved diagnostic events from this device. Export or share them first if you may need them later.") },
+            confirmButton = { TextButton(onClick = {
+                logger.clear()
+                logger.log("INFO", "Diagnostics", "History cleared by user after confirmation")
+                showClearLogsConfirmation = false
+                showLogsDialog = false
+            }) { Text("Clear permanently") } },
+            dismissButton = { TextButton(onClick = { showClearLogsConfirmation = false }) { Text("Cancel") } }
         )
     }
 
