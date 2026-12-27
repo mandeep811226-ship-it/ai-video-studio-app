@@ -19,7 +19,7 @@ class AiRouter(private val vault: KeyVault, private val logger: EventLogger? = n
         .callTimeout(45, TimeUnit.SECONDS)
         .build()
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
-    private val supportedVisuals = setOf("sun","plant","leaf","droplet","bubble","co2","oxygen","glucose","chloroplast","arrow","molecule","particle","label","shape","gear","bar_chart")
+    private val supportedVisuals = setOf("sun","plant","leaf","droplet","bubble","co2","oxygen","glucose","chloroplast","arrow","molecule","particle","label","shape","gear","bar_chart","mountain","person","bridge")
     private val supportedMotions = setOf("pop","grow","pulse","rise","float","slide","orbit","breathe","sway","drift","fall","spring")
     private val supportedShapes = setOf("circle","ellipse","rect","rounded_rect","triangle","hexagon","line","diamond")
 
@@ -39,7 +39,7 @@ class AiRouter(private val vault: KeyVault, private val logger: EventLogger? = n
             - Create 3 to 5 scenes, each 3 to 8 seconds, total 9 to 40 seconds.
             - Every scene needs 1 to 8 visuals and may have 0 to 3 timed callouts.
             - Visual types: sun, plant, leaf, droplet, bubble, co2, oxygen, glucose, chloroplast,
-              arrow, molecule, particle, label, shape, gear, bar_chart.
+              arrow, molecule, particle, label, shape, gear, bar_chart, mountain, person, bridge.
             - Motions: pop, grow, pulse, rise, float, slide, orbit, breathe, sway, drift, fall, spring.
             - Shape primitives: circle, ellipse, rect, rounded_rect, triangle, hexagon, line, diamond.
             - Use normalized x/y/x2/y2 coordinates from 0 to 1. size 0.025 to 0.16.
@@ -51,21 +51,28 @@ class AiRouter(private val vault: KeyVault, private val logger: EventLogger? = n
         """.trimIndent()
         logger?.log("INFO", "AI", "Plan generation started; configured providers: " + listOf("Gemini" to vault.geminiKey, "Groq" to vault.groqKey, "OpenRouter" to vault.openRouterKey).filter { it.second.isNotBlank() }.joinToString { it.first })
         val errors = mutableListOf<String>()
-        if (vault.geminiKey.isNotBlank()) runCatching { callGemini(vault.geminiKey, prompt) }
-            .onSuccess { return@withContext validateAndNormalize(it, quality) }
+        if (vault.geminiKey.isNotBlank()) runCatching {
+            validateAndNormalize(callGemini(vault.geminiKey, prompt), quality)
+        }.onSuccess { return@withContext it }
             .onFailure { errors += "Gemini: ${it.message}" }
         if (vault.groqKey.isNotBlank()) runCatching {
-            callOpenAiCompatible("https://api.groq.com/openai/v1/chat/completions", vault.groqKey, "openai/gpt-oss-120b", prompt)
-        }.onSuccess { return@withContext validateAndNormalize(it, quality) }
+            validateAndNormalize(
+                callOpenAiCompatible("https://api.groq.com/openai/v1/chat/completions", vault.groqKey, "openai/gpt-oss-120b", prompt),
+                quality
+            )
+        }.onSuccess { return@withContext it }
             .onFailure { errors += "Groq: ${it.message}" }
         if (vault.openRouterKey.isNotBlank()) {
             val startedAt = System.currentTimeMillis()
             logger?.log("INFO", "AI", "OpenRouter request started (model: openrouter/free)")
             runCatching {
-                callOpenAiCompatible("https://openrouter.ai/api/v1/chat/completions", vault.openRouterKey, "openrouter/free", prompt)
+                validateAndNormalize(
+                    callOpenAiCompatible("https://openrouter.ai/api/v1/chat/completions", vault.openRouterKey, "openrouter/free", prompt),
+                    quality
+                )
             }.onSuccess {
-                logger?.log("INFO", "AI", "OpenRouter response received in ${System.currentTimeMillis() - startedAt} ms")
-                return@withContext validateAndNormalize(it, quality)
+                logger?.log("INFO", "AI", "OpenRouter response validated in ${System.currentTimeMillis() - startedAt} ms")
+                return@withContext it
             }.onFailure {
                 logger?.log("ERROR", "AI", "OpenRouter request failed after ${System.currentTimeMillis() - startedAt} ms: ${it.message}")
                 errors += "OpenRouter: ${it.message}"
