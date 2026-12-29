@@ -63,7 +63,9 @@ object LocalTimelineRenderer {
         clips: List<TimelineRenderClip>,
         textLayers: List<String>,
         imageOverlayPaths: List<String> = emptyList(),
-        imageOverlayOpacity: Float = 1f
+        imageOverlayOpacity: Float = 1f,
+        textSizePx: Int = 54,
+        textOpacity: Float = 1f
     ): RenderResult {
         require(projectId.matches(Regex("[A-Za-z0-9_-]{1,80}"))) { "Invalid project ID" }
         require(clips.isNotEmpty()) { "Add at least one video clip before exporting" }
@@ -134,8 +136,8 @@ object LocalTimelineRenderer {
                 val overlays = mutableListOf<androidx.media3.effect.TextureOverlay>()
                 textLayers.filter { it.isNotBlank() }.forEach { text ->
                     val styled = SpannableString(text)
-                    styled.setSpan(AbsoluteSizeSpan(54, true), 0, styled.length, 0)
-                    styled.setSpan(ForegroundColorSpan(android.graphics.Color.WHITE), 0, styled.length, 0)
+                    styled.setSpan(AbsoluteSizeSpan(textSizePx.coerceIn(18, 120), true), 0, styled.length, 0)
+                    styled.setSpan(ForegroundColorSpan(android.graphics.Color.argb((textOpacity.coerceIn(0f, 1f) * 255f).toInt(), 255, 255, 255)), 0, styled.length, 0)
                     styled.setSpan(StyleSpan(Typeface.BOLD), 0, styled.length, 0)
                     val settings = StaticOverlaySettings.Builder()
                         .setBackgroundFrameAnchor(0f, -0.72f)
