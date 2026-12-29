@@ -62,7 +62,8 @@ object LocalTimelineRenderer {
         projectId: String,
         clips: List<TimelineRenderClip>,
         textLayers: List<String>,
-        imageOverlayPaths: List<String> = emptyList()
+        imageOverlayPaths: List<String> = emptyList(),
+        imageOverlayOpacity: Float = 1f
     ): RenderResult {
         require(projectId.matches(Regex("[A-Za-z0-9_-]{1,80}"))) { "Invalid project ID" }
         require(clips.isNotEmpty()) { "Add at least one video clip before exporting" }
@@ -132,6 +133,7 @@ object LocalTimelineRenderer {
                     val bitmap = BitmapFactory.decodeFile(imageFile.absolutePath) ?: error("Could not decode overlay image")
                     val settings = StaticOverlaySettings.Builder()
                         .setScale(0.7f, 0.7f)
+                        .setAlphaScale(imageOverlayOpacity.coerceIn(0f, 1f))
                         .setBackgroundFrameAnchor(0f, 0f)
                         .build()
                     overlays.add(BitmapOverlay.createStaticBitmapOverlay(bitmap, settings))
