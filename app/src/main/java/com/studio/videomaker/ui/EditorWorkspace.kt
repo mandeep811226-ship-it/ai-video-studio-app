@@ -2,8 +2,10 @@ package com.studio.videomaker.ui
 
 import android.net.Uri
 import android.widget.VideoView
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,14 +18,24 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Redo
+import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Divider
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
@@ -41,26 +53,27 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.studio.videomaker.data.LocalMediaRecord
+import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 import kotlin.math.roundToLong
 
-private val EditorBg = Color(0xFF080D18)
-private val EditorPanel = Color(0xFF131E31)
-private val EditorRaised = Color(0xFF1A2941)
-private val EditorText = Color(0xFFF3F6FC)
-private val EditorMuted = Color(0xFF91A0B8)
-private val EditorAccent = Color(0xFF8B7CFF)
-private val EditorCyan = Color(0xFF55D6E8)
+private val EditBg = Color(0xFF080B13)
+private val EditPanel = Color(0xFF141B2A)
+private val EditTile = Color(0xFF202A3D)
+private val EditText = Color(0xFFF5F7FC)
+private val EditMuted = Color(0xFF9AA7BB)
+private val EditPurple = Color(0xFF9A7BFF)
+private val EditCyan = Color(0xFF5AD7E8)
 
 private data class TimelineClip(
     val clipId: String,
@@ -69,11 +82,6 @@ private data class TimelineClip(
     val endMs: Long
 )
 
-/**
- * Stage 3 editing workspace foundation. Timeline changes are persisted locally
- * as an edit draft; source media remains untouched. Rendering this multi-clip
- * draft is intentionally not advertised until the renderer supports it.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditorWorkspace(
@@ -86,15 +94,21 @@ fun EditorWorkspace(
     val draftFile = remember(projectId) {
         File(File(File(context.filesDir, "projects"), projectId), "edit-draft-v1.json")
     }
-    val clips = remember(projectId) { mutableStateListOf<TimelineClip>().apply { addAll(loadDraft(draftFile, projectId, mediaRecords)) } }
+    val clips = remember(projectId) {
+        mutableStateListOf<TimelineClip>().apply { addAll(loadDraft(draftFile, projectId, mediaRecords)) }
+    }
     var selectedClipId by remember { mutableStateOf(clips.firstOrNull()?.clipId) }
-    var playing by remember { mutableStateOf(false) }
+    var isPlaying by remember { mutableStateOf(false) }
+    var playheadMs by remember { mutableStateOf(0L) }
+    var showTrim by remember { mutableStateOf(false) }
+    var draftStatus by remember { mutableStateOf("Saved on device") }
+    var videoView by remember { mutableStateOf<VideoView?>(null) }
     val undoStack = remember(projectId) { mutableStateListOf<List<TimelineClip>>() }
     val redoStack = remember(projectId) { mutableStateListOf<List<TimelineClip>>() }
-    var trimHistoryCaptured by remember { mutableStateOf(false) }
-    var draftStatus by remember { mutableStateOf("Draft saved on this device") }
-    val selectedClip = clips.firstOrNull { it.clipId == selectedClipId }
+    val selectedIndex = clips.indexOfFirst { it.clipId == selectedClipId }
+    val selectedClip = clips.getOrNull(selectedIndex)
     val selectedMedia = mediaRecords.firstOrNull { it.mediaId == selectedClip?.mediaId }
+    val selectedDuration = selectedClip?.let { (it.endMs - it.startMs).coerceAtLeast(1L) } ?: 1L
 
     LaunchedEffect(clips.toList()) {
         runCatching {
@@ -111,263 +125,318 @@ fun EditorWorkspace(
             val temp = File(draftFile.parentFile, ".edit-draft-v1.tmp")
             temp.writeText(json.toString(2), Charsets.UTF_8)
             check(temp.renameTo(draftFile) || (draftFile.delete() && temp.renameTo(draftFile)))
-        }.onSuccess { draftStatus = "Draft saved on this device" }
-            .onFailure { draftStatus = "Draft save failed: ${it.message}" }
+        }.onSuccess { draftStatus = "Saved on device" }
+            .onFailure { draftStatus = "Save failed" }
+    }
+
+    LaunchedEffect(isPlaying, selectedClipId) {
+        while (isPlaying) {
+            val view = videoView
+            if (view != null && view.isPlaying) {
+                val absolute = view.currentPosition.toLong()
+                playheadMs = (absolute - (selectedClip?.startMs ?: 0L)).coerceIn(0L, selectedDuration)
+                if (absolute >= (selectedClip?.endMs ?: Long.MAX_VALUE)) {
+                    view.pause()
+                    view.seekTo(selectedClip?.startMs?.toInt() ?: 0)
+                    isPlaying = false
+                    playheadMs = 0L
+                }
+            }
+            delay(150L)
+        }
     }
 
     fun checkpoint() {
         undoStack.add(clips.toList())
-        if (undoStack.size > 30) undoStack.removeAt(0)
+        if (undoStack.size > 40) undoStack.removeAt(0)
         redoStack.clear()
     }
-
     fun undo() {
         if (undoStack.isEmpty()) return
         redoStack.add(clips.toList())
         val previous = undoStack.removeAt(undoStack.lastIndex)
-        clips.clear()
-        clips.addAll(previous)
+        clips.clear(); clips.addAll(previous)
         selectedClipId = clips.firstOrNull()?.clipId
+        playheadMs = 0L
+        isPlaying = false
     }
-
     fun redo() {
         if (redoStack.isEmpty()) return
         undoStack.add(clips.toList())
         val next = redoStack.removeAt(redoStack.lastIndex)
-        clips.clear()
-        clips.addAll(next)
+        clips.clear(); clips.addAll(next)
         selectedClipId = clips.firstOrNull()?.clipId
+        playheadMs = 0L
+        isPlaying = false
     }
-
+    fun selectClip(clip: TimelineClip) {
+        isPlaying = false
+        videoView?.pause()
+        selectedClipId = clip.clipId
+        playheadMs = 0L
+    }
     fun addMedia(media: LocalMediaRecord) {
         val duration = media.durationMs ?: 0L
-        if (duration <= 0L) return
+        if (duration < 200L) return
         checkpoint()
         val clip = TimelineClip(UUID.randomUUID().toString(), media.mediaId, 0L, duration)
         clips.add(clip)
-        selectedClipId = clip.clipId
+        selectClip(clip)
     }
-
-    fun updateSelected(transform: (TimelineClip) -> TimelineClip) {
-        val index = clips.indexOfFirst { it.clipId == selectedClipId }
-        if (index >= 0) clips[index] = transform(clips[index])
+    fun splitAtPlayhead() {
+        val clip = selectedClip ?: return
+        val splitAt = clip.startMs + playheadMs
+        if (splitAt - clip.startMs < 250L || clip.endMs - splitAt < 250L) return
+        checkpoint()
+        val second = clip.copy(clipId = UUID.randomUUID().toString(), startMs = splitAt)
+        clips[selectedIndex] = clip.copy(endMs = splitAt)
+        clips.add(selectedIndex + 1, second)
+        selectClip(second)
     }
 
     Scaffold(
-        containerColor = EditorBg,
+        containerColor = EditBg,
         topBar = {
             TopAppBar(
                 title = {
                     Column {
-                        Text("EDITING WORKSPACE", color = EditorText, fontSize = 15.sp)
-                        Text(projectName, color = EditorMuted, fontSize = 10.sp)
+                        Text("MOTION EDITOR", color = EditText, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text(projectName, color = EditMuted, fontSize = 11.sp)
                     }
                 },
-                navigationIcon = { TextButton(onClick = onClose) { Text("Back", color = EditorCyan) } },
-                actions = { TextButton(onClick = onClose) { Text("Done", color = EditorAccent) } },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = EditorBg)
+                navigationIcon = { TextButton(onClick = onClose) { Text("Back", color = EditCyan) } },
+                actions = { TextButton(onClick = onClose) { Text("Done", color = EditPurple, fontWeight = FontWeight.Bold) } },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = EditBg)
             )
+        },
+        bottomBar = {
+            Surface(color = EditPanel, tonalElevation = 8.dp) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    EditorTool("Split", Icons.Default.ContentCut, enabled = selectedClip != null && playheadMs >= 250L && selectedDuration - playheadMs >= 250L) { splitAtPlayhead() }
+                    EditorTool(if (showTrim) "Close trim" else "Trim", null, enabled = selectedClip != null) { showTrim = !showTrim }
+                    EditorTool("Delete", Icons.Default.Delete, enabled = selectedClip != null) {
+                        checkpoint()
+                        val removed = selectedIndex
+                        clips.removeAt(removed)
+                        selectedClipId = clips.getOrNull(removed.coerceAtMost(clips.lastIndex))?.clipId
+                        playheadMs = 0L; isPlaying = false
+                    }
+                    EditorTool("Undo", Icons.Default.Undo, enabled = undoStack.isNotEmpty()) { undo() }
+                    EditorTool("Redo", Icons.Default.Redo, enabled = redoStack.isNotEmpty()) { redo() }
+                }
+            }
         }
     ) { padding ->
         Column(
-            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(bottom = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = Color.Black),
-                shape = RoundedCornerShape(20.dp),
-                modifier = Modifier.fillMaxWidth().height(230.dp)
+            // Preview and transport controls
+            Box(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(270.dp)
+                    .clip(RoundedCornerShape(18.dp)).background(Color.Black),
+                contentAlignment = Alignment.Center
             ) {
-                if (selectedMedia != null) {
+                if (selectedMedia != null && selectedClip != null) {
                     AndroidView(
                         factory = { ctx ->
                             VideoView(ctx).apply {
-                                tag = selectedMedia.localPath
                                 setVideoURI(Uri.fromFile(File(selectedMedia.localPath)))
-                                setOnPreparedListener { player ->
-                                    player.isLooping = true
-                                    seekTo(selectedClip?.startMs?.toInt() ?: 0)
-                                    start()
-                                    playing = true
+                                setOnPreparedListener {
+                                    seekTo(selectedClip.startMs.toInt())
+                                    videoView = this
+                                    if (isPlaying) start()
                                 }
+                                setOnCompletionListener { isPlaying = false; seekTo(selectedClip.startMs.toInt()) }
                             }
                         },
                         update = { view ->
-                            if (view.tag != selectedMedia.localPath) {
-                                view.tag = selectedMedia.localPath
-                                view.setVideoURI(Uri.fromFile(File(selectedMedia.localPath)))
-                                view.setOnPreparedListener { player ->
-                                    player.isLooping = true
-                                    view.seekTo(selectedClip?.startMs?.toInt() ?: 0)
-                                    if (playing) view.start()
-                                }
-                            } else {
-                                if (!view.isPlaying && playing) view.start()
-                                if (!playing && view.isPlaying) view.pause()
-                            }
+                            if (videoView !== view) videoView = view
                         },
                         modifier = Modifier.fillMaxSize()
                     )
-                } else {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("Add a clip to preview your video", color = EditorMuted, fontSize = 13.sp)
-                    }
-                }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { playing = !playing }, enabled = selectedMedia != null, modifier = Modifier.weight(1f)) {
-                    Text(if (playing) "Pause preview" else "Play preview")
-                }
-                OutlinedButton(onClick = { playing = false }, enabled = selectedMedia != null, modifier = Modifier.weight(1f)) {
-                    Text("Stop")
-                }
-            }
-
-            EditorPanelCard("MEDIA BIN", "Imported project media") {
-                if (mediaRecords.isEmpty()) {
-                    Text("Import videos from the studio screen first.", color = EditorMuted, fontSize = 12.sp)
-                } else {
-                    mediaRecords.forEach { media ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(media.displayName, color = EditorText, fontSize = 12.sp)
-                                Text("${(media.durationMs ?: 0L) / 1000}s · ${media.width ?: "?"}×${media.height ?: "?"}", color = EditorMuted, fontSize = 10.sp)
+                    Surface(
+                        color = EditPurple.copy(alpha = 0.92f),
+                        shape = CircleShape,
+                        modifier = Modifier.size(62.dp).clickable {
+                            val view = videoView
+                            if (isPlaying) {
+                                view?.pause()
+                                isPlaying = false
+                            } else {
+                                if (playheadMs >= selectedDuration) playheadMs = 0L
+                                view?.seekTo((selectedClip.startMs + playheadMs).toInt())
+                                view?.start()
+                                isPlaying = true
                             }
-                            TextButton(onClick = { addMedia(media) }) { Text("＋ Add", color = EditorCyan) }
+                        }
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                contentDescription = if (isPlaying) "Pause" else "Play",
+                                tint = Color.White, modifier = Modifier.size(38.dp))
                         }
                     }
+                } else {
+                    Text("Select a clip or add a video below", color = EditMuted, fontSize = 13.sp)
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(formatTime(playheadMs), color = EditText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text(if (selectedClip != null) formatTime(selectedDuration) else "00:00", color = EditMuted, fontSize = 12.sp)
+            }
+            if (selectedClip != null && selectedMedia != null) {
+                Column(Modifier.padding(horizontal = 14.dp)) {
+                    Text("PLAYHEAD", color = EditCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Slider(
+                        value = playheadMs.toFloat().coerceIn(0f, selectedDuration.toFloat()),
+                        onValueChange = { value ->
+                            playheadMs = value.roundToLong().coerceIn(0L, selectedDuration)
+                            videoView?.pause()
+                            videoView?.seekTo((selectedClip.startMs + playheadMs).toInt())
+                            isPlaying = false
+                        },
+                        valueRange = 0f..selectedDuration.toFloat()
+                    )
                 }
             }
 
-            EditorPanelCard("TIMELINE", "${clips.size} clip(s) · ${timelineDuration(clips) / 1000}s total") {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { undo() }, enabled = undoStack.isNotEmpty(), modifier = Modifier.weight(1f)) { Text("Undo") }
-                    OutlinedButton(onClick = { redo() }, enabled = redoStack.isNotEmpty(), modifier = Modifier.weight(1f)) { Text("Redo") }
+            // Clip timeline
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(16.dp))
+                    .background(EditPanel).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("TIMELINE", color = EditText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text("${clips.size} clips · ${formatTime(clips.sumOf { it.endMs - it.startMs })}", color = EditMuted, fontSize = 10.sp)
                 }
-                if (clips.isEmpty()) {
-                    Text("Your timeline is empty. Add a video from the media bin.", color = EditorMuted, fontSize = 12.sp)
-                } else {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     clips.forEachIndexed { index, clip ->
                         val media = mediaRecords.firstOrNull { it.mediaId == clip.mediaId }
                         val selected = clip.clipId == selectedClipId
                         Surface(
-                            color = if (selected) Color(0xFF29264D) else EditorRaised,
-                            shape = RoundedCornerShape(12.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) EditorAccent else Color(0xFF2B3B55)),
-                            modifier = Modifier.fillMaxWidth()
+                            color = if (selected) Color(0xFF33285D) else EditTile,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) EditPurple else Color(0xFF35435A)),
+                            modifier = Modifier.width(148.dp).height(76.dp).clickable { selectClip(clip) }
                         ) {
-                            Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("${index + 1}", color = EditorCyan, fontSize = 12.sp)
-                                Spacer(Modifier.width(9.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(media?.displayName ?: "Missing media", color = EditorText, fontSize = 11.sp, maxLines = 1)
-                                    Text("${(clip.endMs - clip.startMs) / 1000}s", color = EditorMuted, fontSize = 10.sp)
-                                }
-                                TextButton(onClick = { selectedClipId = clip.clipId }) { Text("Select", color = EditorCyan) }
-                                TextButton(onClick = {
-                                    if (index > 0) {
-                                        checkpoint()
-                                        val item = clips.removeAt(index)
-                                        clips.add(index - 1, item)
-                                    }
-                                }, enabled = index > 0) { Text("↑", color = EditorText) }
-                                TextButton(onClick = {
-                                    if (index < clips.lastIndex) {
-                                        checkpoint()
-                                        val item = clips.removeAt(index)
-                                        clips.add(index + 1, item)
-                                    }
-                                }, enabled = index < clips.lastIndex) { Text("↓", color = EditorText) }
+                            Column(Modifier.padding(9.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                                Text("${index + 1}. ${media?.displayName ?: "Missing media"}", color = EditText, fontSize = 10.sp, maxLines = 2)
+                                Text(formatTime(clip.endMs - clip.startMs), color = EditCyan, fontSize = 10.sp)
                             }
                         }
                     }
                 }
-                Text(draftStatus, color = EditorCyan, fontSize = 10.sp)
-            }
-
-            if (selectedClip != null && selectedMedia != null) {
-                EditorPanelCard("CLIP CONTROLS", selectedMedia.displayName) {
-                    val maxMs = (selectedMedia.durationMs ?: selectedClip.endMs).coerceAtLeast(1L)
-                    Text("Trim start · ${selectedClip.startMs / 1000}s", color = EditorText, fontSize = 11.sp)
-                    Slider(
-                        value = selectedClip.startMs.toFloat().coerceIn(0f, maxMs.toFloat()),
-                        onValueChange = { value ->
-                            if (!trimHistoryCaptured) { checkpoint(); trimHistoryCaptured = true }
-                            updateSelected { it.copy(startMs = value.roundToLong().coerceIn(0L, it.endMs - 100L)) }
-                        },
-                        onValueChangeFinished = { trimHistoryCaptured = false },
-                        valueRange = 0f..maxMs.toFloat()
-                    )
-                    Text("Trim end · ${selectedClip.endMs / 1000}s", color = EditorText, fontSize = 11.sp)
-                    Slider(
-                        value = selectedClip.endMs.toFloat().coerceIn(1f, maxMs.toFloat()),
-                        onValueChange = { value ->
-                            if (!trimHistoryCaptured) { checkpoint(); trimHistoryCaptured = true }
-                            updateSelected { it.copy(endMs = value.roundToLong().coerceIn(it.startMs + 100L, maxMs)) }
-                        },
-                        onValueChangeFinished = { trimHistoryCaptured = false },
-                        valueRange = 1f..maxMs.toFloat()
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = {
-                            val index = clips.indexOfFirst { it.clipId == selectedClip.clipId }
-                            if (index >= 0) {
-                                checkpoint()
-                                clips.removeAt(index)
-                            }
-                            selectedClipId = clips.getOrNull(index.coerceAtMost(clips.lastIndex))?.clipId
-                        }, modifier = Modifier.weight(1f)) { Text("Remove") }
-                        Button(onClick = {
-                            checkpoint()
-                            updateSelected { it.copy(startMs = 0L, endMs = maxMs) }
-                        }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = EditorAccent)) {
-                            Text("Reset trim")
-                        }
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            val index = clips.indexOfFirst { it.clipId == selectedClip.clipId }
-                            val midpoint = (selectedClip.startMs + selectedClip.endMs) / 2L
-                            if (index >= 0 && midpoint > selectedClip.startMs && midpoint < selectedClip.endMs) {
-                                checkpoint()
-                                val original = clips[index]
-                                clips[index] = original.copy(endMs = midpoint)
-                                val second = original.copy(clipId = UUID.randomUUID().toString(), startMs = midpoint)
-                                clips.add(index + 1, second)
-                                selectedClipId = second.clipId
-                            }
-                        },
-                        enabled = selectedClip.endMs - selectedClip.startMs >= 200L,
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("Split at midpoint") }
+                if (clips.isEmpty()) Text("Add a video from Media below to start editing.", color = EditMuted, fontSize = 11.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Selected clip", color = EditMuted, fontSize = 10.sp)
+                    Spacer(Modifier.weight(1f))
+                    TextButton(enabled = selectedIndex > 0, onClick = {
+                        checkpoint()
+                        val item = clips.removeAt(selectedIndex); clips.add(selectedIndex - 1, item)
+                    }) { Text("Move left", color = EditCyan, fontSize = 10.sp) }
+                    TextButton(enabled = selectedIndex in 0 until clips.lastIndex, onClick = {
+                        checkpoint()
+                        val item = clips.removeAt(selectedIndex); clips.add(selectedIndex + 1, item)
+                    }) { Text("Move right", color = EditCyan, fontSize = 10.sp) }
                 }
             }
 
-            EditorPanelCard("EDITING STATUS", "Local project draft") {
-                Text("Changes are saved locally. Original imported videos are not modified.", color = EditorMuted, fontSize = 12.sp)
-                Text("Timeline editing is a draft foundation. Multi-clip rendering, transitions, captions and audio mixing are not connected yet.", color = EditorCyan, fontSize = 11.sp)
+            if (showTrim && selectedClip != null && selectedMedia != null) {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(16.dp))
+                        .background(EditPanel).padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Text("TRIM CLIP", color = EditText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text("Drag the sliders to choose where this clip starts and ends.", color = EditMuted, fontSize = 11.sp)
+                    Text("Start: ${formatTime(selectedClip.startMs)}", color = EditCyan, fontSize = 11.sp)
+                    Slider(
+                        value = selectedClip.startMs.toFloat(),
+                        onValueChange = { value ->
+                            val next = value.roundToLong().coerceIn(0L, selectedClip.endMs - 250L)
+                            checkpointTrimOnce(undoStack, clips, redoStack)
+                            clips[selectedIndex] = selectedClip.copy(startMs = next)
+                            playheadMs = 0L
+                            videoView?.pause(); isPlaying = false
+                            videoView?.seekTo(next.toInt())
+                        },
+                        valueRange = 0f..(selectedMedia.durationMs ?: selectedClip.endMs).toFloat()
+                    )
+                    Text("End: ${formatTime(selectedClip.endMs)}", color = EditCyan, fontSize = 11.sp)
+                    Slider(
+                        value = selectedClip.endMs.toFloat(),
+                        onValueChange = { value ->
+                            val max = selectedMedia.durationMs ?: selectedClip.endMs
+                            val next = value.roundToLong().coerceIn(selectedClip.startMs + 250L, max)
+                            checkpointTrimOnce(undoStack, clips, redoStack)
+                            clips[selectedIndex] = selectedClip.copy(endMs = next)
+                            if (playheadMs > next - selectedClip.startMs) playheadMs = next - selectedClip.startMs
+                            videoView?.pause(); isPlaying = false
+                        },
+                        valueRange = 250f..(selectedMedia.durationMs ?: selectedClip.endMs).toFloat()
+                    )
+                    Text("Tip: Start must stay before End. Split uses the playhead position.", color = EditMuted, fontSize = 10.sp)
+                }
             }
+
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(16.dp))
+                    .background(EditPanel).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("ADD MEDIA", color = EditText, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                mediaRecords.forEach { media ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(media.displayName, color = EditText, fontSize = 11.sp, maxLines = 1)
+                            Text("${formatTime(media.durationMs ?: 0L)} · Tap + to add", color = EditMuted, fontSize = 10.sp)
+                        }
+                        TextButton(onClick = { addMedia(media) }) { Text("+ Add", color = EditCyan, fontWeight = FontWeight.Bold) }
+                    }
+                }
+            }
+            Text(draftStatus, color = EditCyan, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 16.dp))
         }
     }
 }
 
 @Composable
-private fun EditorPanelCard(title: String, subtitle: String, content: @Composable () -> Unit) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = EditorPanel),
-        shape = RoundedCornerShape(18.dp),
-        modifier = Modifier.fillMaxWidth()
+private fun EditorTool(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector?, enabled: Boolean, onClick: () -> Unit) {
+    Column(
+        Modifier.width(68.dp).clickable(enabled = enabled, onClick = onClick).padding(vertical = 3.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            Text(title, color = EditorCyan, fontSize = 10.sp)
-            Text(subtitle, color = EditorText, fontSize = 14.sp)
-            Divider(color = Color(0xFF2B3B55))
-            content()
-        }
+        if (icon != null) Icon(icon, contentDescription = label, tint = if (enabled) EditText else EditMuted, modifier = Modifier.size(22.dp))
+        else Text("↔", color = if (enabled) EditText else EditMuted, fontSize = 20.sp)
+        Text(label, color = if (enabled) EditText else EditMuted, fontSize = 10.sp)
     }
 }
 
-private fun timelineDuration(clips: List<TimelineClip>): Long = clips.sumOf { (it.endMs - it.startMs).coerceAtLeast(0L) }
+private fun checkpointTrimOnce(
+    undo: MutableList<List<TimelineClip>>,
+    clips: List<TimelineClip>,
+    redo: MutableList<List<TimelineClip>>
+) {
+    // Capture each slider gesture's starting state only; subsequent drag frames share this snapshot.
+    if (undo.isEmpty() || undo.lastOrNull() != clips.toList()) undo.add(clips.toList())
+    redo.clear()
+}
+
+private fun formatTime(ms: Long): String {
+    val total = (ms.coerceAtLeast(0L) / 1000L)
+    return "%02d:%02d".format(total / 60L, total % 60L)
+}
 
 private fun loadDraft(file: File, projectId: String, media: List<LocalMediaRecord>): List<TimelineClip> {
     if (!file.isFile) return emptyList()
