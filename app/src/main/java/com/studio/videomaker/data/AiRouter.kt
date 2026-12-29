@@ -42,8 +42,16 @@ class AiRouter(private val vault: KeyVault, private val logger: EventLogger? = n
               arrow, molecule, particle, label, shape, gear, bar_chart, mountain, person, bridge.
             - Motions: pop, grow, pulse, rise, float, slide, orbit, breathe, sway, drift, fall, spring.
             - Shape primitives: circle, ellipse, rect, rounded_rect, triangle, hexagon, line, diamond.
-            - Use normalized x/y/x2/y2 coordinates from 0 to 1. size 0.025 to 0.16.
+            - Use normalized x/y/x2/y2 coordinates from 0 to 1. size 0.025 to 0.5.
             - bar_chart values must contain 1 to 8 non-negative numbers, not all zero.
+            - Make visuals depict the actual nouns and actions in the narration. For outdoor, hiking,
+              climbing or mountain stories, use a large mountain visual and a clearly visible full-body
+              person/hiker; use a bridge visual when a bridge is mentioned. Keep the person in front
+              of the mountain at a readable scale and move the person between scenes to show progress.
+            - Do not substitute triangles for mountains, circles for people, or generic geometric shapes
+              for named real-world objects. Use shape only for genuinely abstract ideas.
+            - Each scene should contain 2 to 6 purposeful visuals, with a clear foreground subject,
+              supporting environment and action. Vary camera composition and object placement between scenes.
             - Use six-digit hex colors. Do not include image URLs, HTML, scripts, code, asset paths,
               arbitrary component names or executable content.
             - Vary positions, sizes, colors and motion. Use hook, explanation and takeaway.
