@@ -558,16 +558,6 @@ fun EditorWorkspace(
                     }
                 }
                 // Persistent multi-track lane area; all layer types stay visible together.
-                @Composable
-                fun TimelineLane(label: String, glyph: String, tint: Color, content: @Composable () -> Unit) {
-                    Row(Modifier.fillMaxWidth().height(43.dp).background(Color(0xFF101217), RoundedCornerShape(7.dp)).padding(horizontal = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.width(64.dp), verticalArrangement = Arrangement.Center) {
-                            Text(glyph, color = tint, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                            Text(label, color = EditMuted, fontSize = 8.sp, maxLines = 1)
-                        }
-                        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) { content() }
-                    }
-                }
                 TimelineLane("VIDEO", "▰", EditCyan) {
                     clips.forEachIndexed { index, clip ->
                         Surface(color = if (clip.clipId == selectedClipId) Color(0xFF15505A) else Color(0xFF26323A), shape = RoundedCornerShape(5.dp), modifier = Modifier.width((92f * timelineZoom).coerceIn(54f, 250f).dp).height(29.dp).clickable { selectClip(clip) }) {
@@ -782,6 +772,26 @@ fun EditorWorkspace(
             },
             dismissButton = { TextButton(onClick = { showTextDialog = false }) { Text("Cancel") } }
         )
+    }
+}
+
+@Composable
+private fun TimelineLane(label: String, glyph: String, tint: Color, content: @Composable () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().height(43.dp)
+            .background(Color(0xFF101217), RoundedCornerShape(7.dp))
+            .padding(horizontal = 7.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.width(64.dp), verticalArrangement = Arrangement.Center) {
+            Text(glyph, color = tint, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(label, color = EditMuted, fontSize = 8.sp, maxLines = 1)
+        }
+        Row(
+            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) { content() }
     }
 }
 
