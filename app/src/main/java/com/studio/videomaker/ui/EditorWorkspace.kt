@@ -103,6 +103,9 @@ fun EditorWorkspace(
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
+    val draftFile = remember(projectId) {
+        File(File(File(context.filesDir, "projects"), projectId), "edit-draft-v1.json")
+    }
     val coroutineScope = rememberCoroutineScope()
     var isExporting by remember { mutableStateOf(false) }
     var exportStatus by remember { mutableStateOf("") }
@@ -113,9 +116,6 @@ fun EditorWorkspace(
     var imageOverlayOpacity by remember(projectId) { mutableStateOf(loadImageOverlayOpacity(draftFile)) }
     var textSizePx by remember(projectId) { mutableStateOf(loadDraftInt(draftFile, "text_size_px", 54).coerceIn(18, 120)) }
     var textOpacity by remember(projectId) { mutableStateOf(loadDraftFloat(draftFile, "text_opacity", 1f).coerceIn(0f, 1f)) }
-    val draftFile = remember(projectId) {
-        File(File(File(context.filesDir, "projects"), projectId), "edit-draft-v1.json")
-    }
     val clips = remember(projectId) {
         mutableStateListOf<TimelineClip>().apply { addAll(loadDraft(draftFile, projectId, mediaRecords)) }
     }
