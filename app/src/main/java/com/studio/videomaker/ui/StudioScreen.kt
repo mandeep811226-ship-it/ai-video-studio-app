@@ -67,6 +67,7 @@ import com.studio.videomaker.data.GitHubRenderClient
 import com.studio.videomaker.data.KeyVault
 import com.studio.videomaker.data.LocalMediaRecord
 import com.studio.videomaker.data.LocalMediaStore
+import com.studio.videomaker.data.LocalProjectStore
 import com.studio.videomaker.data.RenderRequest
 import com.studio.videomaker.data.EventLogger
 import kotlinx.coroutines.launch
@@ -96,6 +97,7 @@ fun StudioScreen(
     logger: EventLogger
 ) {
     val context = LocalContext.current
+    val activeProject = remember(context) { LocalProjectStore(context).getOrCreateActiveProject() }
     val scope = rememberCoroutineScope()
     val renderPrefs = remember(context) {
         context.getSharedPreferences(ACTIVE_RENDER_PREFS, android.content.Context.MODE_PRIVATE)
@@ -210,7 +212,7 @@ fun StudioScreen(
     }
 
     LaunchedEffect(Unit) {
-        localMediaRecords = LocalMediaStore(context).listMedia("default")
+        localMediaRecords = LocalMediaStore(context).listMedia(activeProject.projectId)
     }
 
     val videoPicker = rememberLauncherForActivityResult(
@@ -221,8 +223,8 @@ fun StudioScreen(
             status = "Importing video into local project storage…"
             scope.launch {
                 try {
-                    val record = LocalMediaStore(context).importVideo("default", uri)
-                    localMediaRecords = LocalMediaStore(context).listMedia("default")
+                    val record = LocalMediaStore(context).importVideo(activeProject.projectId, uri)
+                    localMediaRecords = LocalMediaStore(context).listMedia(activeProject.projectId)
                     status = "Video imported locally: ${record.displayName}"
                     logger.log("SUCCESS", "Local media", "Imported ${record.displayName}; bytes=${record.sizeBytes}; sha256=${record.sha256}")
                 } catch (error: Exception) {
