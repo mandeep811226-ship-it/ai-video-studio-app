@@ -25,6 +25,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Divider
@@ -40,6 +42,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -57,6 +60,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.studio.videomaker.data.LocalMediaRecord
+import com.studio.videomaker.data.LocalTimelineRenderer
+import com.studio.videomaker.data.TimelineRenderClip
+import androidx.media3.common.util.UnstableApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
@@ -80,7 +87,7 @@ private data class TimelineClip(
     val endMs: Long
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, UnstableApi::class)
 @Composable
 fun EditorWorkspace(
     projectId: String,
@@ -89,6 +96,11 @@ fun EditorWorkspace(
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    var isExporting by remember { mutableStateOf(false) }
+    var exportStatus by remember { mutableStateOf("") }
+    var showTextDialog by remember { mutableStateOf(false) }
+    var newText by remember { mutableStateOf("") }
     val draftFile = remember(projectId) {
         File(File(File(context.filesDir, "projects"), projectId), "edit-draft-v1.json")
     }
@@ -221,7 +233,36 @@ fun EditorWorkspace(
                     }
                 },
                 navigationIcon = { TextButton(onClick = onClose) { Text("Back", color = EditCyan) } },
-                actions = { TextButton(onClick = onClose) { Text("Done", color = EditPurple, fontWeight = FontWeight.Bold) } },
+                actions = {
+                    TextButton(enabled = !isExporting && clips.isNotEmpty(), onClick = {
+                        coroutineScope.launch {
+                            isExporting = true
+                            exportStatus = "Rendering timeline locally…"
+                            try {
+                                val renderClips = clips.map { clip ->
+                                    val values = adjustmentByClip[clip.clipId].orEmpty()
+                                    TimelineRenderClip(
+                                        mediaPath = mediaRecords.first { it.mediaId == clip.mediaId }.localPath,
+                                        startMs = clip.startMs,
+                                        endMs = clip.endMs,
+                                        brightness = values["Brightness"] ?: 0f,
+                                        contrast = ((values["Contrast"] ?: 1f) - 1f).coerceIn(-1f, 1f),
+                                        saturation = ((values["Saturation"] ?: 1f) - 1f).coerceIn(-1f, 1f),
+                                        hue = values["Hue"] ?: 0f,
+                                        crop = values["Crop"] ?: 0f,
+                                        filter = selectedFilter
+                                    )
+                                }
+                                val result = LocalTimelineRenderer.render(context, projectId, renderClips, overlayItems.toList())
+                                exportStatus = "Export complete: ${result.outputFile.name} · ${formatTime(result.durationMs)}"
+                            } catch (error: Exception) {
+                                exportStatus = "Export failed: ${error.message}"
+                            } finally {
+                                isExporting = false
+                            }
+                        }
+                    }) { Text(if (isExporting) "Exporting…" else "Export", color = EditPurple, fontWeight = FontWeight.Bold) }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = EditBg)
             )
         },
@@ -240,12 +281,12 @@ fun EditorWorkspace(
                             "Edit" -> {
                                 EditorTool("Trim", null, selectedClip != null) { showTrim = !showTrim }
                                 EditorTool("Split", "✂", selectedClip != null && playheadMs >= 250L && selectedDuration - playheadMs >= 250L) { splitAtPlayhead() }
-                                EditorTool("Speed", "↗", selectedClip != null) { }
+                                EditorTool("Speed", "↗", selectedClip != null) { exportStatus = "Speed control is queued for the audio/video synchronized pass." }
                                 EditorTool("Duplicate", "▣", selectedClip != null) {
                                     selectedClip?.let { clip -> checkpoint(); val copy = clip.copy(clipId = UUID.randomUUID().toString()); clips.add(selectedIndex + 1, copy); selectClip(copy) }
                                 }
-                                EditorTool("Volume", "♫", selectedClip != null) { }
-                                EditorTool("Crop", "□", selectedClip != null) { }
+                                EditorTool("Volume", "♫", selectedClip != null) { exportStatus = "Volume control is queued for the audio mixing pass." }
+                                EditorTool("Crop", "□", selectedClip != null) { adjustmentValues["Crop"] = ((adjustmentValues["Crop"] ?: 0f) + 0.05f).coerceAtMost(0.45f); selectedClipId?.let { adjustmentByClip[it] = adjustmentValues.toMap() }; exportStatus = "Crop updated: ${((adjustmentValues["Crop"] ?: 0f) * 100).roundToInt()}%" }
                                 EditorTool("Adjust", "☷", selectedClip != null) { }
                                 EditorTool("Delete", "⌫", selectedClip != null) {
                                     checkpoint(); val removed = selectedIndex; clips.removeAt(removed)
@@ -254,7 +295,7 @@ fun EditorWorkspace(
                                 }
                             }
                             "Text" -> {
-                                EditorTool("Add text", "T", true) { overlayItems.add("Text layer ${overlayItems.count { it.startsWith("Text") } + 1}") }
+                                EditorTool("Add text", "T", true) { showTextDialog = true }
                                 EditorTool("Style", "Aa", overlayItems.any { it.startsWith("Text") }) { }
                                 EditorTool("Animation", "✦", overlayItems.any { it.startsWith("Text") }) { }
                                 EditorTool("Delete", "⌫", overlayItems.any { it.startsWith("Text") }) { overlayItems.removeAll { it.startsWith("Text") } }
@@ -574,7 +615,34 @@ fun EditorWorkspace(
                 }
             }
             Text(draftStatus, color = EditCyan, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 16.dp))
+            if (exportStatus.isNotBlank()) Text(exportStatus, color = EditCyan, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 16.dp))
         }
+    }
+
+    if (showTextDialog) {
+        AlertDialog(
+            onDismissRequest = { showTextDialog = false },
+            title = { Text("Add text layer") },
+            text = {
+                OutlinedTextField(
+                    value = newText,
+                    onValueChange = { newText = it },
+                    label = { Text("Text") },
+                    placeholder = { Text("Enter text to show on your video") },
+                    singleLine = false
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (newText.isNotBlank()) {
+                        overlayItems.add(newText.trim())
+                        newText = ""
+                    }
+                    showTextDialog = false
+                }) { Text("Add to timeline") }
+            },
+            dismissButton = { TextButton(onClick = { showTextDialog = false }) { Text("Cancel") } }
+        )
     }
 }
 
