@@ -19,7 +19,6 @@ import androidx.media3.effect.Crop
 import androidx.media3.effect.HslAdjustment
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.RgbFilter
-import androidx.media3.effect.StaticOverlaySettings
 import androidx.media3.effect.TextOverlay
 import androidx.media3.effect.SpeedChangeEffect
 import androidx.media3.common.audio.ChannelMixingAudioProcessor
@@ -31,6 +30,7 @@ import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.Transformer
+import com.google.common.collect.ImmutableList
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONArray
 import org.json.JSONObject
@@ -139,24 +139,15 @@ object LocalTimelineRenderer {
                     styled.setSpan(AbsoluteSizeSpan(textSizePx.coerceIn(18, 120), true), 0, styled.length, 0)
                     styled.setSpan(ForegroundColorSpan(android.graphics.Color.argb((textOpacity.coerceIn(0f, 1f) * 255f).toInt(), 255, 255, 255)), 0, styled.length, 0)
                     styled.setSpan(StyleSpan(Typeface.BOLD), 0, styled.length, 0)
-                    val settings = StaticOverlaySettings.Builder()
-                        .setBackgroundFrameAnchor(0f, -0.72f)
-                        .setOverlayFrameAnchor(0f, 0f)
-                        .build()
-                    overlays.add(TextOverlay.createStaticTextOverlay(styled, settings))
+                    overlays.add(TextOverlay.createStaticTextOverlay(styled))
                 }
                 imageOverlayPaths.forEach { path ->
                     val imageFile = File(path).canonicalFile
                     require(imageFile.isFile && imageFile.length() > 0L) { "An overlay image is missing" }
                     val bitmap = BitmapFactory.decodeFile(imageFile.absolutePath) ?: error("Could not decode overlay image")
-                    val settings = StaticOverlaySettings.Builder()
-                        .setScale(0.7f, 0.7f)
-                        .setAlphaScale(imageOverlayOpacity.coerceIn(0f, 1f))
-                        .setBackgroundFrameAnchor(0f, 0f)
-                        .build()
-                    overlays.add(BitmapOverlay.createStaticBitmapOverlay(bitmap, settings))
+                    overlays.add(BitmapOverlay.createStaticBitmapOverlay(bitmap))
                 }
-                if (overlays.isNotEmpty()) videoEffects.add(OverlayEffect(overlays))
+                if (overlays.isNotEmpty()) videoEffects.add(OverlayEffect(ImmutableList.copyOf(overlays)))
             }
 
             EditedMediaItem.Builder(mediaItem)
@@ -164,7 +155,7 @@ object LocalTimelineRenderer {
                 .build()
         }
 
-        val sequence = EditedMediaItemSequence.withAudioAndVideoFrom(editedItems)
+        val sequence = EditedMediaItemSequence(*editedItems.toTypedArray())
         val composition = Composition.Builder(sequence).build()
         val projectDir = File(File(context.filesDir, "projects"), projectId)
         val exportDir = File(projectDir, "exports")
