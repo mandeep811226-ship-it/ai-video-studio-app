@@ -47,12 +47,15 @@ class AiRouter(private val vault: KeyVault, private val logger: EventLogger? = n
             - Use six-digit hex colors. Do not include image URLs, HTML, scripts, code, asset paths,
               arbitrary component names or executable content.
             - Vary positions, sizes, colors and motion. Use hook, explanation and takeaway.
+            - Allowed motion values are EXACTLY: pop, grow, pulse, rise, float, slide, orbit, breathe, sway, drift, fall, spring.
+            - Allowed shape values are EXACTLY: circle, ellipse, rect, rounded_rect, triangle, hexagon, line, diamond.
+            - Use only the exact lowercase enum values above. Never invent synonyms.
             - Keep text concise, factual, readable and safe-area friendly.
         """.trimIndent()
         logger?.log("INFO", "AI", "Plan generation started; configured providers: " + listOf("Gemini" to vault.geminiKey, "Groq" to vault.groqKey, "OpenRouter" to vault.openRouterKey).filter { it.second.isNotBlank() }.joinToString { it.first })
         val errors = mutableListOf<String>()
         if (vault.geminiKey.isNotBlank()) runCatching {
-            validateAndNormalize(callGemini(vault.geminiKey, prompt), quality)
+            generateGeminiPlan(vault.geminiKey, prompt, quality)
         }.onSuccess { return@withContext it }
             .onFailure { errors += "Gemini: ${it.message}" }
         if (vault.groqKey.isNotBlank()) runCatching {
@@ -105,7 +108,9 @@ class AiRouter(private val vault: KeyVault, private val logger: EventLogger? = n
                 val visual = visuals.optJSONObject(j) ?: error("Scene $id visual $j is invalid")
                 val type = visual.optString("type")
                 require(type in supportedVisuals) { "Unsupported visual type: $type" }
-                require(visual.optString("motion", "pop") in supportedMotions) { "Unsupported motion" }
+                val motion = normalizeEnum(visual.optString("motion", "pop"))
+                require(motion in supportedMotions) { "Unsupported motion '$motion' in scene $id visual $j" }
+                visual.put("motion", motion)
                 for (key in listOf("x", "y", "x2", "y2")) if (visual.has(key)) {
                     val v = visual.optDouble(key, Double.NaN)
                     require(v.isFinite() && v in 0.0..1.0) { "Visual $key must be 0–1" }
@@ -116,7 +121,11 @@ class AiRouter(private val vault: KeyVault, private val logger: EventLogger? = n
                     if (key == "duration") require(v > 0.0) { "Visual duration must be positive" }
                     if (key == "size") require(v in 0.025..0.5) { "Visual size is outside supported range" }
                 }
-                if (type == "shape") require(visual.optString("shape", "circle") in supportedShapes) { "Unsupported shape" }
+                if (type == "shape") {
+                    val shape = normalizeEnum(visual.optString("shape", "circle"))
+                    require(shape in supportedShapes) { "Unsupported shape '$shape' in scene $id visual $j" }
+                    visual.put("shape", shape)
+                }
                 if (type == "bar_chart") {
                     val values = visual.optJSONArray("values") ?: error("bar_chart needs values")
                     require(values.length() in 1..8) { "bar_chart needs 1–8 values" }
@@ -149,15 +158,53 @@ class AiRouter(private val vault: KeyVault, private val logger: EventLogger? = n
         return job.toString(2)
     }
 
+    private fun generateGeminiPlan(apiKey: String, prompt: String, quality: String): String {
+        var lastError: Exception? = null
+        repeat(2) { attempt ->
+            try {
+                val retryPrompt = if (attempt == 0) prompt else prompt + """
+                    
+                    IMPORTANT RETRY: Your previous response was incomplete or contained unsupported enum values.
+                    Return a COMPLETE valid JSON object. Use only the exact lowercase motion and shape values listed.
+                    Do not stop early. Include all required scenes, visuals and closing braces.
+                """.trimIndent()
+                val raw = callGemini(apiKey, retryPrompt)
+                return validateAndNormalize(raw, quality)
+            } catch (e: Exception) {
+                lastError = e
+                logger?.log("WARN", "AI", "Gemini attempt ${attempt + 1}/2 rejected: ${e.javaClass.simpleName}: ${e.message}")
+            }
+        }
+        throw IllegalArgumentException("Gemini failed after one retry: ${lastError?.message}", lastError)
+    }
+
+    private fun normalizeEnum(value: String): String =
+        value.trim().lowercase().replace('-', '_').replace(' ', '_')
+
     private fun callGemini(apiKey: String, prompt: String): String {
-        val body = JSONObject().put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
+        val generationConfig = JSONObject()
+            .put("responseMimeType", "application/json")
+            .put("maxOutputTokens", 8192)
+            .put("temperature", 0.2)
+        val body = JSONObject()
+            .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
+            .put("generationConfig", generationConfig)
         val req = Request.Builder().url("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=$apiKey")
             .post(body.toString().toRequestBody(jsonMedia)).build()
         http.newCall(req).execute().use { resp ->
             val raw = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) error("HTTP ${resp.code}:$raw")
-            return JSONObject(raw).optJSONArray("candidates")?.getJSONObject(0)?.getJSONObject("content")
-                ?.getJSONArray("parts")?.getJSONObject(0)?.getString("text") ?: error("No Gemini content")
+            val response = JSONObject(raw)
+            val candidate = response.optJSONArray("candidates")?.optJSONObject(0) ?: error("No Gemini candidate")
+            val finishReason = candidate.optString("finishReason", "UNKNOWN")
+            logger?.log("INFO", "AI", "Gemini finishReason=$finishReason; responseBytes=${raw.length}")
+            if (finishReason == "MAX_TOKENS") error("Gemini output was truncated (MAX_TOKENS)")
+            val parts = candidate.optJSONObject("content")?.optJSONArray("parts") ?: error("No Gemini content parts")
+            val text = buildString {
+                for (i in 0 until parts.length()) append(parts.optJSONObject(i)?.optString("text").orEmpty())
+            }.trim()
+            if (text.isBlank()) error("No Gemini text content")
+            return text
         }
     }
 
