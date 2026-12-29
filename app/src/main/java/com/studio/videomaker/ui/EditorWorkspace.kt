@@ -101,6 +101,7 @@ fun EditorWorkspace(
     var exportStatus by remember { mutableStateOf("") }
     var showTextDialog by remember { mutableStateOf(false) }
     var newText by remember { mutableStateOf("") }
+    var activeEditControl by remember { mutableStateOf<String?>(null) }
     val draftFile = remember(projectId) {
         File(File(File(context.filesDir, "projects"), projectId), "edit-draft-v1.json")
     }
@@ -126,8 +127,8 @@ fun EditorWorkspace(
         put("Blacks", 0f); put("Temperature", 0f); put("Hue", 0f)
         put("Fade", 0f); put("Vignette", 0f); put("Grain", 0f)
     } }
-    val overlayItems = remember(projectId) { mutableStateListOf<String>() }
-    val adjustmentByClip = remember(projectId) { androidx.compose.runtime.mutableStateMapOf<String, Map<String, Float>>() }
+    val overlayItems = remember(projectId) { mutableStateListOf<String>().apply { addAll(loadTextLayers(draftFile)) } }
+    val adjustmentByClip = remember(projectId) { androidx.compose.runtime.mutableStateMapOf<String, Map<String, Float>>().apply { putAll(loadClipAdjustments(draftFile)) } }
     LaunchedEffect(selectedClipId) {
         selectedClipId?.let { clipId -> adjustmentByClip[clipId]?.let { saved -> adjustmentValues.putAll(saved) } }
     }
@@ -138,7 +139,7 @@ fun EditorWorkspace(
     val selectedMedia = mediaRecords.firstOrNull { it.mediaId == selectedClip?.mediaId }
     val selectedDuration = selectedClip?.let { (it.endMs - it.startMs).coerceAtLeast(1L) } ?: 1L
 
-    LaunchedEffect(clips.toList()) {
+    LaunchedEffect(clips.toList(), adjustmentByClip.toMap(), overlayItems.toList()) {
         runCatching {
             draftFile.parentFile?.mkdirs()
             val json = JSONObject()
@@ -150,6 +151,12 @@ fun EditorWorkspace(
                             .put("start_ms", clip.startMs).put("end_ms", clip.endMs))
                     }
                 })
+                .put("clip_adjustments", JSONObject().apply {
+                    adjustmentByClip.forEach { (clipId, values) ->
+                        put(clipId, JSONObject().apply { values.forEach { (key, value) -> put(key, value.toDouble()) } })
+                    }
+                })
+                .put("text_layers", JSONArray().apply { overlayItems.forEach { put(it) } })
             val temp = File(draftFile.parentFile, ".edit-draft-v1.tmp")
             temp.writeText(json.toString(2), Charsets.UTF_8)
             check(temp.renameTo(draftFile) || (draftFile.delete() && temp.renameTo(draftFile)))
@@ -250,7 +257,9 @@ fun EditorWorkspace(
                                         saturation = ((values["Saturation"] ?: 1f) - 1f).coerceIn(-1f, 1f),
                                         hue = values["Hue"] ?: 0f,
                                         crop = values["Crop"] ?: 0f,
-                                        filter = selectedFilter
+                                        filter = selectedFilter,
+                                        speed = values["Speed"] ?: 1f,
+                                        volume = values["Volume"] ?: 1f
                                     )
                                 }
                                 val result = LocalTimelineRenderer.render(context, projectId, renderClips, overlayItems.toList())
@@ -281,12 +290,12 @@ fun EditorWorkspace(
                             "Edit" -> {
                                 EditorTool("Trim", null, selectedClip != null) { showTrim = !showTrim }
                                 EditorTool("Split", "✂", selectedClip != null && playheadMs >= 250L && selectedDuration - playheadMs >= 250L) { splitAtPlayhead() }
-                                EditorTool("Speed", "↗", selectedClip != null) { exportStatus = "Speed control is queued for the audio/video synchronized pass." }
+                                EditorTool("Speed", "↗", selectedClip != null) { activeEditControl = if (activeEditControl == "Speed") null else "Speed" }
                                 EditorTool("Duplicate", "▣", selectedClip != null) {
                                     selectedClip?.let { clip -> checkpoint(); val copy = clip.copy(clipId = UUID.randomUUID().toString()); clips.add(selectedIndex + 1, copy); selectClip(copy) }
                                 }
-                                EditorTool("Volume", "♫", selectedClip != null) { exportStatus = "Volume control is queued for the audio mixing pass." }
-                                EditorTool("Crop", "□", selectedClip != null) { adjustmentValues["Crop"] = ((adjustmentValues["Crop"] ?: 0f) + 0.05f).coerceAtMost(0.45f); selectedClipId?.let { adjustmentByClip[it] = adjustmentValues.toMap() }; exportStatus = "Crop updated: ${((adjustmentValues["Crop"] ?: 0f) * 100).roundToInt()}%" }
+                                EditorTool("Volume", "♫", selectedClip != null) { activeEditControl = if (activeEditControl == "Volume") null else "Volume" }
+                                EditorTool("Crop", "□", selectedClip != null) { activeEditControl = if (activeEditControl == "Crop") null else "Crop" }
                                 EditorTool("Adjust", "☷", selectedClip != null) { }
                                 EditorTool("Delete", "⌫", selectedClip != null) {
                                     checkpoint(); val removed = selectedIndex; clips.removeAt(removed)
@@ -406,6 +415,43 @@ fun EditorWorkspace(
                         },
                         valueRange = 0f..selectedDuration.toFloat()
                     )
+                }
+            }
+
+            if (activeEditControl != null && selectedClip != null) {
+                val control = activeEditControl!!
+                val range = when (control) {
+                    "Speed" -> 0.25f..4f
+                    "Volume" -> 0f..1f
+                    else -> 0f..0.45f
+                }
+                val defaultValue = when (control) {
+                    "Speed" -> 1f
+                    "Volume" -> 1f
+                    else -> 0f
+                }
+                val currentValue = adjustmentByClip[selectedClip.clipId]?.get(control) ?: defaultValue
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(14.dp))
+                        .background(EditPanel).padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(control.uppercase(), color = EditText, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text(if (control == "Speed") "${"%.2f".format(currentValue)}×" else "${(currentValue * 100).roundToInt()}%", color = EditCyan, fontSize = 12.sp)
+                    }
+                    Slider(
+                        value = currentValue.coerceIn(range.start, range.endInclusive),
+                        onValueChange = { value ->
+                            val next = adjustmentByClip[selectedClip.clipId].orEmpty().toMutableMap().apply { put(control, value) }
+                            adjustmentByClip[selectedClip.clipId] = next
+                            adjustmentValues[control] = value
+                        },
+                        valueRange = range
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = { activeEditControl = null }) { Text("Done", color = EditCyan) }
+                    }
                 }
             }
 
@@ -662,6 +708,31 @@ private fun formatTime(ms: Long): String {
     val total = (ms.coerceAtLeast(0L) / 1000L)
     return "%02d:%02d".format(total / 60L, total % 60L)
 }
+
+private fun loadTextLayers(file: File): List<String> = runCatching {
+    val json = JSONObject(file.readText(Charsets.UTF_8))
+    val array = json.optJSONArray("text_layers") ?: return@runCatching emptyList()
+    buildList { for (i in 0 until array.length()) add(array.getString(i)) }
+}.getOrDefault(emptyList())
+
+private fun loadClipAdjustments(file: File): Map<String, Map<String, Float>> = runCatching {
+    val root = JSONObject(file.readText(Charsets.UTF_8)).optJSONObject("clip_adjustments") ?: return@runCatching emptyMap()
+    buildMap {
+        val keys = root.keys()
+        while (keys.hasNext()) {
+            val clipId = keys.next()
+            val values = root.getJSONObject(clipId)
+            val entry = buildMap {
+                val valueKeys = values.keys()
+                while (valueKeys.hasNext()) {
+                    val key = valueKeys.next()
+                    put(key, values.getDouble(key).toFloat())
+                }
+            }
+            put(clipId, entry)
+        }
+    }
+}.getOrDefault(emptyMap())
 
 private fun loadDraft(file: File, projectId: String, media: List<LocalMediaRecord>): List<TimelineClip> {
     if (!file.isFile) return emptyList()
