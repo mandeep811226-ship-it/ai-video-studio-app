@@ -136,7 +136,7 @@ object LocalTimelineRenderer {
                 }
             }
 
-            if (textLayers.isNotEmpty()) {
+            if (textLayers.isNotEmpty() || imageOverlayPaths.isNotEmpty()) {
                 val overlays = mutableListOf<androidx.media3.effect.TextureOverlay>()
                 textLayers.filter { it.isNotBlank() }.forEach { text ->
                     val styled = SpannableString(text)
@@ -157,6 +157,7 @@ object LocalTimelineRenderer {
                         RectF(bitmap.width * 0.2f, bitmap.height * 0.2f, bitmap.width * 0.8f, bitmap.height * 0.8f),
                         Paint(Paint.ANTI_ALIAS_FLAG).apply { this.alpha = alpha }
                     )
+                    bitmap.recycle()
                     overlays.add(BitmapOverlay.createStaticBitmapOverlay(overlayBitmap))
                 }
                 if (overlays.isNotEmpty()) videoEffects.add(OverlayEffect(ImmutableList.copyOf(overlays)))
