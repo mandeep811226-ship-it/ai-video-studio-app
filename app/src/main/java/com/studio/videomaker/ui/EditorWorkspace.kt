@@ -86,7 +86,7 @@ fun EditorWorkspace(
     val draftFile = remember(projectId) {
         File(File(File(context.filesDir, "projects"), projectId), "edit-draft-v1.json")
     }
-    val clips = remember(projectId) { mutableStateListOf<TimelineClip>().apply { addAll(loadDraft(draftFile, mediaRecords)) } }
+    val clips = remember(projectId) { mutableStateListOf<TimelineClip>().apply { addAll(loadDraft(draftFile, projectId, mediaRecords)) } }
     var selectedClipId by remember { mutableStateOf(clips.firstOrNull()?.clipId) }
     var playing by remember { mutableStateOf(false) }
     var draftStatus by remember { mutableStateOf("Draft saved on this device") }
@@ -154,6 +154,7 @@ fun EditorWorkspace(
                     AndroidView(
                         factory = { ctx ->
                             VideoView(ctx).apply {
+                                tag = selectedMedia.localPath
                                 setVideoURI(Uri.fromFile(File(selectedMedia.localPath)))
                                 setOnPreparedListener { player ->
                                     player.isLooping = true
@@ -164,8 +165,18 @@ fun EditorWorkspace(
                             }
                         },
                         update = { view ->
-                            if (!view.isPlaying && playing) view.start()
-                            if (!playing && view.isPlaying) view.pause()
+                            if (view.tag != selectedMedia.localPath) {
+                                view.tag = selectedMedia.localPath
+                                view.setVideoURI(Uri.fromFile(File(selectedMedia.localPath)))
+                                view.setOnPreparedListener { player ->
+                                    player.isLooping = true
+                                    seekTo(selectedClip?.startMs?.toInt() ?: 0)
+                                    if (playing) start()
+                                }
+                            } else {
+                                if (!view.isPlaying && playing) view.start()
+                                if (!playing && view.isPlaying) view.pause()
+                            }
                         },
                         modifier = Modifier.fillMaxSize()
                     )
@@ -300,12 +311,12 @@ private fun EditorPanelCard(title: String, subtitle: String, content: @Composabl
 
 private fun timelineDuration(clips: List<TimelineClip>): Long = clips.sumOf { (it.endMs - it.startMs).coerceAtLeast(0L) }
 
-private fun loadDraft(file: File, media: List<LocalMediaRecord>): List<TimelineClip> {
+private fun loadDraft(file: File, projectId: String, media: List<LocalMediaRecord>): List<TimelineClip> {
     if (!file.isFile) return emptyList()
     return runCatching {
         val json = JSONObject(file.readText(Charsets.UTF_8))
         require(json.getString("schema_version") == "motion-edit-draft-v1")
-        require(json.getString("project_id") == file.parentFile?.parentFile?.name)
+        require(json.getString("project_id") == projectId)
         val available = media.associateBy { it.mediaId }
         val array = json.getJSONArray("clips")
         buildList {
