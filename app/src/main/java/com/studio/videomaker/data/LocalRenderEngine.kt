@@ -128,6 +128,34 @@ object LocalRenderEngine {
         }
     }
 
+    /** Restores the most recent valid local export after the app is reopened. */
+    fun latestRender(context: Context, project: LocalProject): RenderResult? {
+        val exportDir = File(File(File(context.filesDir, "projects"), project.projectId), "exports")
+        if (!exportDir.isDirectory) return null
+        return exportDir.listFiles { file -> file.isFile && file.name.endsWith(".json") }
+            .orEmpty()
+            .sortedByDescending { it.lastModified() }
+            .firstNotNullOfOrNull { manifestFile ->
+                runCatching {
+                    val json = JSONObject(manifestFile.readText(Charsets.UTF_8))
+                    require(json.getString("schema_version") == "motion-local-render-v1")
+                    require(json.getString("project_id") == project.projectId)
+                    val output = File(exportDir, json.getString("output_file")).canonicalFile
+                    require(output.parentFile == exportDir.canonicalFile && output.isFile && output.length() > 0L)
+                    val metadata = probe(output)
+                    require(metadata.first > 0L && metadata.second > 0 && metadata.third > 0)
+                    RenderResult(
+                        outputFile = output,
+                        durationMs = metadata.first,
+                        width = metadata.second,
+                        height = metadata.third,
+                        sizeBytes = output.length(),
+                        sha256 = json.getString("output_sha256")
+                    )
+                }.getOrNull()
+            }
+    }
+
     private fun probe(file: File): Triple<Long, Int, Int> {
         val retriever = MediaMetadataRetriever()
         return try {
