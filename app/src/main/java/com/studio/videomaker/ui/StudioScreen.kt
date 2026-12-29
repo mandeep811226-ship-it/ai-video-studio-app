@@ -64,6 +64,8 @@ import com.studio.videomaker.data.AiRouter
 import com.studio.videomaker.data.ExportHelper
 import com.studio.videomaker.data.GitHubRenderClient
 import com.studio.videomaker.data.KeyVault
+import com.studio.videomaker.data.LocalMediaRecord
+import com.studio.videomaker.data.LocalMediaStore
 import com.studio.videomaker.data.RenderRequest
 import com.studio.videomaker.data.EventLogger
 import kotlinx.coroutines.launch
@@ -119,6 +121,8 @@ fun StudioScreen(
     val busy = isGeneratingPlan || isRendering
     var stage by remember { mutableStateOf(if (activeRequestId.isNotBlank()) "Render saved" else "Ready") }
     var lastExportUri by remember { mutableStateOf<Uri?>(null) }
+    var importedMedia by remember { mutableStateOf<LocalMediaRecord?>(null) }
+    var mediaImportBusy by remember { mutableStateOf(false) }
 
     fun persistActiveRender(requestId: String, branch: String, digest: String, runId: Long) {
         renderPrefs.edit().putString(PREF_REQUEST_ID, requestId).putString(PREF_BRANCH, branch)
@@ -201,6 +205,28 @@ fun StudioScreen(
             logger.log("ERROR", "Render", "Pipeline failed: ${e.javaClass.simpleName}: ${e.message}")
         } finally {
             isRendering = false
+        }
+    }
+
+    val videoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            mediaImportBusy = true
+            status = "Importing video into local project storage…"
+            scope.launch {
+                try {
+                    val record = LocalMediaStore(context).importVideo("default", uri)
+                    importedMedia = record
+                    status = "Video imported locally: ${record.displayName}"
+                    logger.log("SUCCESS", "Local media", "Imported ${record.displayName}; bytes=${record.sizeBytes}; sha256=${record.sha256}")
+                } catch (error: Exception) {
+                    status = "Local video import failed: ${error.message}"
+                    logger.log("ERROR", "Local media", "Import failed: ${error.javaClass.simpleName}: ${error.message}")
+                } finally {
+                    mediaImportBusy = false
+                }
+            }
         }
     }
 
@@ -342,6 +368,31 @@ fun StudioScreen(
                     Text("CREATE SOMETHING", color = StudioCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.2.sp)
                     Text("Ideas into videos.", color = StudioText, fontSize = 31.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-1).sp)
                     Text("Build a vertical reel with AI, then render it in your studio.", color = StudioMuted, fontSize = 14.sp, lineHeight = 21.sp)
+                }
+
+                Card(
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(containerColor = StudioSurfaceRaised),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, StudioBorder)
+                ) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("LOCAL PROJECT MEDIA", color = StudioText, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                Text("Videos stay on this device. No cloud upload.", color = StudioMuted, fontSize = 11.sp)
+                            }
+                            OutlinedButton(onClick = { videoPicker.launch(arrayOf("video/*")) }, enabled = !mediaImportBusy, shape = RoundedCornerShape(11.dp)) {
+                                if (mediaImportBusy) CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp)
+                                else Text("Import video", fontSize = 12.sp)
+                            }
+                        }
+                        importedMedia?.let { media ->
+                            Divider(color = StudioBorder)
+                            Text(media.displayName, color = StudioText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text("${media.durationMs?.let { "${it / 1000}s" } ?: "Duration unavailable"}  •  ${media.width ?: "?"} × ${media.height ?: "?"}  •  ${media.sizeBytes / 1_048_576} MB", color = StudioMuted, fontSize = 11.sp)
+                            Text("Stored privately on device · SHA-256 verified", color = StudioCyan, fontSize = 10.sp)
+                        } ?: Text("No video imported yet. Choose a video to copy it into local project storage.", color = StudioMuted, fontSize = 12.sp)
+                    }
                 }
 
                 Card(
