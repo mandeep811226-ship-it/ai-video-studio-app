@@ -1,0 +1,188 @@
+package com.studio.videomaker.data
+
+import android.content.Context
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.text.SpannableString
+import android.text.style.AbsoluteSizeSpan
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
+import android.graphics.Typeface
+import androidx.media3.common.MediaItem
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.Brightness
+import androidx.media3.effect.Contrast
+import androidx.media3.effect.Crop
+import androidx.media3.effect.HslAdjustment
+import androidx.media3.effect.OverlayEffect
+import androidx.media3.effect.RgbFilter
+import androidx.media3.effect.StaticOverlaySettings
+import androidx.media3.effect.TextOverlay
+import androidx.media3.transformer.Composition
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.EditedMediaItemSequence
+import androidx.media3.transformer.Effects
+import androidx.media3.transformer.ExportException
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.Transformer
+import kotlinx.coroutines.suspendCancellableCoroutine
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.security.MessageDigest
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+data class TimelineRenderClip(
+    val mediaPath: String,
+    val startMs: Long,
+    val endMs: Long,
+    val brightness: Float = 0f,
+    val contrast: Float = 0f,
+    val saturation: Float = 0f,
+    val hue: Float = 0f,
+    val crop: Float = 0f,
+    val filter: String = "Original"
+)
+
+@UnstableApi
+object LocalTimelineRenderer {
+    data class RenderResult(val outputFile: File, val durationMs: Long, val sizeBytes: Long, val sha256: String)
+
+    suspend fun render(
+        context: Context,
+        projectId: String,
+        clips: List<TimelineRenderClip>,
+        textLayers: List<String>
+    ): RenderResult {
+        require(projectId.matches(Regex("[A-Za-z0-9_-]{1,80}"))) { "Invalid project ID" }
+        require(clips.isNotEmpty()) { "Add at least one video clip before exporting" }
+
+        val editedItems = clips.mapIndexed { index, clip ->
+            val source = File(clip.mediaPath).canonicalFile
+            require(source.isFile && source.length() > 0L) { "Timeline clip ${index + 1} is missing" }
+            require(clip.startMs >= 0L && clip.endMs > clip.startMs) { "Timeline clip ${index + 1} has an invalid trim range" }
+            val mediaItem = MediaItem.Builder()
+                .setUri(Uri.fromFile(source))
+                .setClippingConfiguration(
+                    MediaItem.ClippingConfiguration.Builder()
+                        .setStartPositionMs(clip.startMs)
+                        .setEndPositionMs(clip.endMs)
+                        .build()
+                ).build()
+
+            val videoEffects = mutableListOf<androidx.media3.common.Effect>()
+            if (clip.brightness != 0f) videoEffects.add(Brightness(clip.brightness.coerceIn(-1f, 1f)))
+            if (clip.contrast != 0f) videoEffects.add(Contrast(clip.contrast.coerceIn(-1f, 1f)))
+            if (clip.saturation != 0f || clip.hue != 0f) {
+                videoEffects.add(
+                    HslAdjustment.Builder()
+                        .adjustHue(clip.hue.coerceIn(-180f, 180f))
+                        .adjustSaturation((clip.saturation * 100f).coerceIn(-100f, 100f))
+                        .build()
+                )
+            }
+            if (clip.crop > 0f) {
+                val inset = clip.crop.coerceIn(0f, 0.45f)
+                videoEffects.add(Crop(-1f + inset, 1f - inset, -1f + inset, 1f - inset))
+            }
+            if (clip.filter == "Mono") videoEffects.add(RgbFilter.createGrayscaleFilter())
+
+            if (textLayers.isNotEmpty()) {
+                val overlays = textLayers.filter { it.isNotBlank() }.map { text ->
+                    val styled = SpannableString(text)
+                    styled.setSpan(AbsoluteSizeSpan(54, true), 0, styled.length, 0)
+                    styled.setSpan(ForegroundColorSpan(android.graphics.Color.WHITE), 0, styled.length, 0)
+                    styled.setSpan(StyleSpan(Typeface.BOLD), 0, styled.length, 0)
+                    val settings = StaticOverlaySettings.Builder()
+                        .setBackgroundFrameAnchor(0f, -0.72f)
+                        .setOverlayFrameAnchor(0f, 0f)
+                        .build()
+                    TextOverlay.createStaticTextOverlay(styled, settings)
+                }
+                if (overlays.isNotEmpty()) videoEffects.add(OverlayEffect(overlays))
+            }
+
+            EditedMediaItem.Builder(mediaItem)
+                .setEffects(Effects(emptyList(), videoEffects))
+                .build()
+        }
+
+        val sequence = EditedMediaItemSequence.withAudioAndVideoFrom(editedItems)
+        val composition = Composition.Builder(sequence).build()
+        val projectDir = File(File(context.filesDir, "projects"), projectId)
+        val exportDir = File(projectDir, "exports")
+        check(exportDir.mkdirs() || exportDir.isDirectory) { "Could not create project export directory" }
+        val renderId = "timeline-${System.currentTimeMillis()}"
+        val pending = File(exportDir, ".$renderId.pending.mp4")
+        val output = File(exportDir, "$renderId.mp4")
+
+        try {
+            suspendCancellableCoroutine<Unit> { continuation ->
+                val transformer = Transformer.Builder(context)
+                    .setVideoMimeType("video/avc")
+                    .setAudioMimeType("audio/mp4a-latm")
+                    .addListener(object : Transformer.Listener {
+                        override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                            if (continuation.isActive) continuation.resume(Unit)
+                        }
+                        override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                            if (continuation.isActive) continuation.resumeWithException(exportException)
+                        }
+                    }).build()
+                continuation.invokeOnCancellation { runCatching { transformer.cancel() } }
+                transformer.start(composition, pending.absolutePath)
+            }
+            check(pending.isFile && pending.length() > 0L) { "Renderer completed without an MP4" }
+            val metadata = probe(pending)
+            check(metadata.first > 0L && metadata.second > 0 && metadata.third > 0) { "Exported MP4 failed metadata validation" }
+            check(pending.renameTo(output)) { "Could not finalize exported MP4" }
+            val hash = sha256(output)
+            val manifest = JSONObject()
+                .put("schema_version", "motion-local-timeline-render-v1")
+                .put("project_id", projectId)
+                .put("output_file", output.name)
+                .put("duration_ms", metadata.first)
+                .put("size_bytes", output.length())
+                .put("output_sha256", hash)
+                .put("clip_count", clips.size)
+                .put("text_layer_count", textLayers.size)
+                .put("storage", "app_private_local")
+                .put("source_uploaded", false)
+            val manifestFile = File(exportDir, "$renderId.json")
+            val temp = File(exportDir, ".$renderId.json.tmp")
+            temp.writeText(manifest.toString(2), Charsets.UTF_8)
+            check(temp.renameTo(manifestFile)) { "Could not save timeline render manifest" }
+            return RenderResult(output, metadata.first, output.length(), hash)
+        } catch (error: Exception) {
+            pending.delete()
+            output.delete()
+            throw error
+        }
+    }
+
+    private fun probe(file: File): Triple<Long, Int, Int> {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(file.absolutePath)
+            Triple(
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L,
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0,
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+            )
+        } finally { retriever.release() }
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+}
