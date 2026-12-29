@@ -106,6 +106,7 @@ fun EditorWorkspace(
     var showTextDialog by remember { mutableStateOf(false) }
     var newText by remember { mutableStateOf("") }
     var activeEditControl by remember { mutableStateOf<String?>(null) }
+    var imageOverlayOpacity by remember(projectId) { mutableStateOf(loadImageOverlayOpacity(draftFile)) }
     val draftFile = remember(projectId) {
         File(File(File(context.filesDir, "projects"), projectId), "edit-draft-v1.json")
     }
@@ -144,7 +145,7 @@ fun EditorWorkspace(
     val selectedMedia = mediaRecords.firstOrNull { it.mediaId == selectedClip?.mediaId }
     val selectedDuration = selectedClip?.let { (it.endMs - it.startMs).coerceAtLeast(1L) } ?: 1L
 
-    LaunchedEffect(clips.toList(), adjustmentByClip.toMap(), overlayItems.toList(), imageOverlayPaths.toList()) {
+    LaunchedEffect(clips.toList(), adjustmentByClip.toMap(), overlayItems.toList(), imageOverlayPaths.toList(), imageOverlayOpacity) {
         runCatching {
             draftFile.parentFile?.mkdirs()
             val json = JSONObject()
@@ -163,6 +164,7 @@ fun EditorWorkspace(
                 })
                 .put("text_layers", JSONArray().apply { overlayItems.forEach { put(it) } })
                 .put("image_overlays", JSONArray().apply { imageOverlayPaths.forEach { put(it) } })
+                .put("image_overlay_opacity", imageOverlayOpacity.toDouble())
             val temp = File(draftFile.parentFile, ".edit-draft-v1.tmp")
             temp.writeText(json.toString(2), Charsets.UTF_8)
             check(temp.renameTo(draftFile) || (draftFile.delete() && temp.renameTo(draftFile)))
@@ -287,7 +289,7 @@ fun EditorWorkspace(
                                         volume = values["Volume"] ?: 1f
                                     )
                                 }
-                                val result = LocalTimelineRenderer.render(context, projectId, renderClips, overlayItems.toList(), imageOverlayPaths.toList())
+                                val result = LocalTimelineRenderer.render(context, projectId, renderClips, overlayItems.toList(), imageOverlayPaths.toList(), imageOverlayOpacity)
                                 exportStatus = "Export complete: ${result.outputFile.name} · ${formatTime(result.durationMs)}"
                             } catch (error: Exception) {
                                 exportStatus = "Export failed: ${error.message}"
@@ -335,10 +337,10 @@ fun EditorWorkspace(
                                 EditorTool("Delete", "⌫", overlayItems.any { it.startsWith("Text") }) { overlayItems.removeAll { it.startsWith("Text") } }
                             }
                             "Overlay" -> {
-                                EditorTool("Add overlay", "▧", true) { overlayItems.add("Overlay layer ${overlayItems.count { it.startsWith("Overlay") } + 1}") }
+                                EditorTool("Add overlay", "▧", true) { imagePicker.launch(arrayOf("image/*")) }
                                 EditorTool("Photos", "▣", true) { imagePicker.launch(arrayOf("image/*")) }
-                                EditorTool("Opacity", "◐", overlayItems.any { it.startsWith("Overlay") }) { }
-                                EditorTool("Delete", "⌫", overlayItems.any { it.startsWith("Overlay") }) { overlayItems.removeAll { it.startsWith("Overlay") } }
+                                EditorTool("Opacity", "◐", imageOverlayPaths.isNotEmpty()) { activeEditControl = if (activeEditControl == "Opacity") null else "Opacity" }
+                                EditorTool("Delete", "⌫", imageOverlayPaths.isNotEmpty()) { if (imageOverlayPaths.isNotEmpty()) imageOverlayPaths.removeAt(imageOverlayPaths.lastIndex) }
                             }
                             else -> {
                                 EditorTool("Filters", "◉", true) { adjustSection = "Filters" }
@@ -447,12 +449,12 @@ fun EditorWorkspace(
                 val control = activeEditControl!!
                 val range = when (control) {
                     "Speed" -> 0.25f..4f
-                    "Volume" -> 0f..1f
+                    "Volume", "Opacity" -> 0f..1f
                     else -> 0f..0.45f
                 }
                 val defaultValue = when (control) {
                     "Speed" -> 1f
-                    "Volume" -> 1f
+                    "Volume", "Opacity" -> if (control == "Opacity") imageOverlayOpacity else 1f
                     else -> 0f
                 }
                 val currentValue = adjustmentByClip[selectedClip.clipId]?.get(control) ?: defaultValue
@@ -471,6 +473,7 @@ fun EditorWorkspace(
                             val next = adjustmentByClip[selectedClip.clipId].orEmpty().toMutableMap().apply { put(control, value) }
                             adjustmentByClip[selectedClip.clipId] = next
                             adjustmentValues[control] = value
+                            if (control == "Opacity") imageOverlayOpacity = value
                         },
                         valueRange = range
                     )
@@ -745,6 +748,10 @@ private fun loadTextLayers(file: File): List<String> = runCatching {
     val array = json.optJSONArray("text_layers") ?: return@runCatching emptyList()
     buildList { for (i in 0 until array.length()) add(array.getString(i)) }
 }.getOrDefault(emptyList())
+
+private fun loadImageOverlayOpacity(file: File): Float = runCatching {
+    JSONObject(file.readText(Charsets.UTF_8)).optDouble("image_overlay_opacity", 1.0).toFloat().coerceIn(0f, 1f)
+}.getOrDefault(1f)
 
 private fun loadImageOverlays(file: File): List<String> = runCatching {
     val json = JSONObject(file.readText(Charsets.UTF_8))
