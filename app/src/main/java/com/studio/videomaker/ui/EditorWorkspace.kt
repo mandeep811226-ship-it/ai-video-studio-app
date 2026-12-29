@@ -1,7 +1,6 @@
 package com.studio.videomaker.ui
 
 import android.net.Uri
-import android.content.Context
 import android.widget.VideoView
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -136,6 +135,12 @@ fun EditorWorkspace(
     val imageOverlayPaths = remember(projectId) { mutableStateListOf<String>().apply { addAll(loadImageOverlays(draftFile)) } }
     val adjustmentByClip = remember(projectId) { androidx.compose.runtime.mutableStateMapOf<String, Map<String, Float>>().apply { putAll(loadClipAdjustments(draftFile)) } }
     LaunchedEffect(selectedClipId) {
+        adjustmentValues.keys.toList().forEach { key ->
+            adjustmentValues[key] = when (key) {
+                "Contrast", "Saturation", "Speed", "Volume" -> 1f
+                else -> 0f
+            }
+        }
         selectedClipId?.let { clipId -> adjustmentByClip[clipId]?.let { saved -> adjustmentValues.putAll(saved) } }
     }
     val undoStack = remember(projectId) { mutableStateListOf<List<TimelineClip>>() }
