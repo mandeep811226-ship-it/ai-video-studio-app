@@ -115,6 +115,10 @@ fun EditorWorkspace(
         put("Fade", 0f); put("Vignette", 0f); put("Grain", 0f)
     } }
     val overlayItems = remember(projectId) { mutableStateListOf<String>() }
+    val adjustmentByClip = remember(projectId) { androidx.compose.runtime.mutableStateMapOf<String, Map<String, Float>>() }
+    LaunchedEffect(selectedClipId) {
+        selectedClipId?.let { clipId -> adjustmentByClip[clipId]?.let { saved -> adjustmentValues.putAll(saved) } }
+    }
     val undoStack = remember(projectId) { mutableStateListOf<List<TimelineClip>>() }
     val redoStack = remember(projectId) { mutableStateListOf<List<TimelineClip>>() }
     val selectedIndex = clips.indexOfFirst { it.clipId == selectedClipId }
@@ -489,7 +493,10 @@ fun EditorWorkspace(
                                 }
                                 Slider(
                                     value = (adjustmentValues[label] ?: 0f).coerceIn(range.start, range.endInclusive),
-                                    onValueChange = { adjustmentValues[label] = it },
+                                    onValueChange = { value ->
+                                        adjustmentValues[label] = value
+                                        selectedClipId?.let { clipId -> adjustmentByClip[clipId] = adjustmentValues.toMap() }
+                                    },
                                     valueRange = range
                                 )
                             }
@@ -501,8 +508,9 @@ fun EditorWorkspace(
                             adjustmentValues.keys.toList().forEach { key -> adjustmentValues[key] = when (key) { "Contrast", "Saturation" -> 1f; else -> 0f } }
                         }) { Text("↶ Reset", color = Color.LightGray) }
                         TextButton(onClick = {
-                            // The current adjustment values become the project-wide default for subsequent clip edits.
-                            draftStatus = "Adjustments set for all clips in this editing session"
+                            val values = adjustmentValues.toMap()
+                            clips.forEach { clip -> adjustmentByClip[clip.clipId] = values }
+                            draftStatus = "Adjustments copied to all ${clips.size} clips"
                         }) { Text("◎ Apply to all", color = Color.White, fontWeight = FontWeight.Bold) }
                         TextButton(onClick = { activePanel = "Edit" }) { Text("✓", color = EditCyan, fontSize = 20.sp) }
                     }
