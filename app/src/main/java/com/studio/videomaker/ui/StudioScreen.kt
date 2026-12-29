@@ -42,6 +42,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -121,7 +122,7 @@ fun StudioScreen(
     val busy = isGeneratingPlan || isRendering
     var stage by remember { mutableStateOf(if (activeRequestId.isNotBlank()) "Render saved" else "Ready") }
     var lastExportUri by remember { mutableStateOf<Uri?>(null) }
-    var importedMedia by remember { mutableStateOf<LocalMediaRecord?>(null) }
+    var localMediaRecords by remember { mutableStateOf<List<LocalMediaRecord>>(emptyList()) }
     var mediaImportBusy by remember { mutableStateOf(false) }
 
     fun persistActiveRender(requestId: String, branch: String, digest: String, runId: Long) {
@@ -208,6 +209,10 @@ fun StudioScreen(
         }
     }
 
+    LaunchedEffect(Unit) {
+        localMediaRecords = LocalMediaStore(context).listMedia("default")
+    }
+
     val videoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -217,7 +222,7 @@ fun StudioScreen(
             scope.launch {
                 try {
                     val record = LocalMediaStore(context).importVideo("default", uri)
-                    importedMedia = record
+                    localMediaRecords = LocalMediaStore(context).listMedia("default")
                     status = "Video imported locally: ${record.displayName}"
                     logger.log("SUCCESS", "Local media", "Imported ${record.displayName}; bytes=${record.sizeBytes}; sha256=${record.sha256}")
                 } catch (error: Exception) {
@@ -386,12 +391,18 @@ fun StudioScreen(
                                 else Text("Import video", fontSize = 12.sp)
                             }
                         }
-                        importedMedia?.let { media ->
+                        if (localMediaRecords.isEmpty()) {
+                            Text("No video imported yet. Choose a video to copy it into local project storage.", color = StudioMuted, fontSize = 12.sp)
+                        } else {
                             Divider(color = StudioBorder)
-                            Text(media.displayName, color = StudioText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                            Text("${media.durationMs?.let { "${it / 1000}s" } ?: "Duration unavailable"}  •  ${media.width ?: "?"} × ${media.height ?: "?"}  •  ${media.sizeBytes / 1_048_576} MB", color = StudioMuted, fontSize = 11.sp)
-                            Text("Stored privately on device · SHA-256 verified", color = StudioCyan, fontSize = 10.sp)
-                        } ?: Text("No video imported yet. Choose a video to copy it into local project storage.", color = StudioMuted, fontSize = 12.sp)
+                            localMediaRecords.forEach { media ->
+                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(media.displayName, color = StudioText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("${media.durationMs?.let { "${it / 1000}s" } ?: "Duration unavailable"}  •  ${media.width ?: "?"} × ${media.height ?: "?"}  •  ${media.sizeBytes / 1_048_576} MB", color = StudioMuted, fontSize = 11.sp)
+                                    Text("Stored privately on device · SHA-256 recorded", color = StudioCyan, fontSize = 10.sp)
+                                }
+                            }
+                        }
                     }
                 }
 
