@@ -415,50 +415,73 @@ fun StudioScreen(
         }
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text("YOUR CREATIVE SPACE", color = StudioAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
-            Text("Make something\nworth watching.", color = StudioText, fontSize = 29.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 34.sp)
-            Text("Edit a video on your device or create a new one with AI.", color = StudioMuted, fontSize = 13.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(onClick = { showEditor = true }, enabled = localMediaRecords.isNotEmpty(), modifier = Modifier.weight(1f).height(88.dp), shape = RoundedCornerShape(18.dp), colors = ButtonDefaults.buttonColors(containerColor = StudioAccent)) { Text("＋  Edit video", fontWeight = FontWeight.Bold) }
-                Button(onClick = { topic = topic.ifBlank { "" } }, modifier = Modifier.weight(1f).height(88.dp), shape = RoundedCornerShape(18.dp), colors = ButtonDefaults.buttonColors(containerColor = StudioSurfaceRaised, contentColor = StudioText)) { Text("✦  AI Create", fontWeight = FontWeight.Bold) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("MOTION STUDIO", color = StudioAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                    Text("Create something great.", color = StudioText, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
+                }
+                OutlinedButton(onClick = { showKeysDialog = true }, shape = RoundedCornerShape(12.dp)) { Text("Settings", color = StudioAccent) }
+            }
+            Button(
+                onClick = { videoPicker.launch(arrayOf("video/*")) },
+                enabled = !mediaImportBusy,
+                modifier = Modifier.fillMaxWidth().height(116.dp),
+                shape = RoundedCornerShape(22.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF75D6EA), contentColor = Color(0xFF101827))
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text("＋", fontSize = 32.sp, fontWeight = FontWeight.Bold)
+                    Text("New video", fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                    Text("Choose videos from your device", fontSize = 11.sp)
+                }
             }
             Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = StudioSurface), border = androidx.compose.foundation.BorderStroke(1.dp, StudioBorder)) {
                 Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) { Text("My Projects", color = StudioText, fontSize = 18.sp, fontWeight = FontWeight.Bold); Text(activeProject.name, color = StudioMuted, fontSize = 11.sp) }
-                        OutlinedButton(onClick = { videoPicker.launch(arrayOf("video/*")) }, enabled = !mediaImportBusy, shape = RoundedCornerShape(12.dp)) { Text("＋ Import", color = StudioAccent) }
+                        Column(Modifier.weight(1f)) {
+                            Text("Projects", color = StudioText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                            Text("${localMediaRecords.size} imported videos", color = StudioMuted, fontSize = 11.sp)
+                        }
+                        TextButton(onClick = { showAdvanced = !showAdvanced }) {
+                            Text(if (showAdvanced) "Hide AI tools" else "AI tools  ✦", color = StudioAccent)
+                        }
                     }
-                    if (localMediaRecords.isEmpty()) { Text("No videos yet. Import a video to start editing.", color = StudioMuted, fontSize = 12.sp) }
+                    if (localMediaRecords.isEmpty()) {
+                        Column(Modifier.fillMaxWidth().padding(vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("▱", color = StudioMuted, fontSize = 42.sp)
+                            Text("Your projects will appear here.", color = StudioMuted, fontSize = 13.sp)
+                            Text("Start creating now.", color = StudioMuted, fontSize = 13.sp)
+                        }
+                    }
                     localMediaRecords.forEach { media ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Surface(color = StudioSurfaceRaised, shape = RoundedCornerShape(10.dp), modifier = Modifier.size(46.dp)) { Box(contentAlignment = Alignment.Center) { Text("▶", color = StudioAccent) } }
+                            Surface(color = StudioSurfaceRaised, shape = RoundedCornerShape(10.dp), modifier = Modifier.size(54.dp)) {
+                                Box(contentAlignment = Alignment.Center) { Text("▶", color = StudioAccent, fontSize = 20.sp) }
+                            }
                             Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f)) { Text(media.displayName, color = StudioText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1); Text("${media.durationMs?.div(1000) ?: 0}s · ${media.sizeBytes / 1048576} MB", color = StudioMuted, fontSize = 10.sp) }
+                            Column(Modifier.weight(1f)) {
+                                Text(media.displayName, color = StudioText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                Text("${media.durationMs?.div(1000) ?: 0}s · ${media.sizeBytes / 1048576} MB", color = StudioMuted, fontSize = 10.sp)
+                            }
                             TextButton(onClick = { showEditor = true }) { Text("Edit", color = StudioAccent) }
                         }
                     }
-                    Button(onClick = { showEditor = true }, enabled = localMediaRecords.isNotEmpty(), modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = StudioAccent)) { Text("Open editing workspace  →", fontWeight = FontWeight.Bold) }
+                    if (showAdvanced) {
+                        Divider(color = StudioBorder)
+                        Text("AI VIDEO CREATOR", color = StudioAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+                        OutlinedTextField(value = topic, onValueChange = { topic = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Describe your video idea", color = StudioMuted) }, minLines = 2, shape = RoundedCornerShape(15.dp), colors = studioFieldColors())
+                        Button(onClick = { scope.launch { isGeneratingPlan = true; stage = "Preparing script"; status = "Generating scenes and narration…"; try { jobJson = router.generateJobJson(topic.trim(), "preview_720p"); stage = "Script ready"; status = "Your video plan is ready. Review it, then render." } catch (e: Exception) { stage = "Needs attention"; status = "Script generation failed: ${e.message}" } finally { isGeneratingPlan = false } } }, enabled = !busy && topic.isNotBlank(), modifier = Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = StudioAccent)) { Text(if (isGeneratingPlan) "Creating plan…" else "Generate AI video plan") }
+                        Text(stage, color = StudioMuted, fontSize = 11.sp)
+                        Text(status, color = StudioMuted, fontSize = 11.sp)
+                        Button(onClick = { scope.launch { continueActiveRender() } }, enabled = !busy && (jobJson.isNotBlank() || activeRequestId.isNotBlank()), modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = StudioAccent)) { Text(if (isRendering) "Rendering…" else "Render AI video") }
+                        if (activeRequestId.isNotBlank() && !isRendering) TextButton(onClick = { showDiscardRenderDialog = true }) { Text("Discard saved render", color = StudioAccent) }
+                    }
+                    lastLocalRender?.let { result ->
+                        Text("Latest local export: ${result.outputFile.name}", color = StudioMuted, fontSize = 11.sp)
+                        OutlinedButton(onClick = { openLocalRender(result.outputFile) }, modifier = Modifier.fillMaxWidth()) { Text("Play rendered video", color = StudioAccent) }
+                    }
                 }
             }
-            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = StudioSurface), border = androidx.compose.foundation.BorderStroke(1.dp, StudioBorder)) {
-                Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
-                    Text("AI VIDEO CREATOR", color = StudioAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
-                    Text("What should your video be about?", color = StudioText, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                    OutlinedTextField(value = topic, onValueChange = { topic = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Describe your video idea", color = StudioMuted) }, minLines = 3, shape = RoundedCornerShape(15.dp), colors = studioFieldColors())
-                    Button(onClick = { scope.launch { isGeneratingPlan = true; stage = "Preparing script"; status = "Generating scenes and narration…"; try { jobJson = router.generateJobJson(topic.trim(), "preview_720p"); stage = "Script ready"; status = "Your video plan is ready. Review it, then render." } catch (e: Exception) { stage = "Needs attention"; status = "Script generation failed: ${e.message}" } finally { isGeneratingPlan = false } } }, enabled = !busy && topic.isNotBlank(), modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = StudioAccent)) { Text(if (isGeneratingPlan) "Creating plan…" else "✦  Generate video plan", fontWeight = FontWeight.Bold) }
-                }
-            }
-            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = StudioSurface), border = androidx.compose.foundation.BorderStroke(1.dp, StudioBorder)) {
-                Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Text("RENDER & EXPORT", color = StudioAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    Text(stage, color = StudioText, fontWeight = FontWeight.Bold)
-                    Text(status, color = StudioMuted, fontSize = 11.sp)
-                    Button(onClick = { scope.launch { continueActiveRender() } }, enabled = !busy && (jobJson.isNotBlank() || activeRequestId.isNotBlank()), modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = StudioAccent)) { Text(if (isRendering) "Rendering…" else "Render AI video", fontWeight = FontWeight.Bold) }
-                    if (activeRequestId.isNotBlank() && !isRendering) TextButton(onClick = { showDiscardRenderDialog = true }) { Text("Discard saved render", color = StudioAccent) }
-                    lastLocalRender?.let { result -> Text("Latest local export: ${result.outputFile.name}", color = StudioMuted, fontSize = 11.sp); OutlinedButton(onClick = { openLocalRender(result.outputFile) }, modifier = Modifier.fillMaxWidth()) { Text("Play rendered video", color = StudioAccent) } }
-                }
-            }
-            Surface(color = StudioSurface, shape = RoundedCornerShape(18.dp), border = androidx.compose.foundation.BorderStroke(1.dp, StudioBorder)) { Row(Modifier.fillMaxWidth().padding(13.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("Export location", color = StudioText, fontWeight = FontWeight.SemiBold); Text(if (exportTreeUri.isBlank()) "Downloads / Motion Studio" else "Custom folder selected", color = StudioMuted, fontSize = 10.sp) }; OutlinedButton(onClick = { folderPicker.launch(null) }) { Text("Choose", color = StudioAccent) } } }
         }
     }
 }
