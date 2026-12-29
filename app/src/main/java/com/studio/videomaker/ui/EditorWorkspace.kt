@@ -1,6 +1,7 @@
 package com.studio.videomaker.ui
 
 import android.net.Uri
+import android.content.Context
 import android.widget.VideoView
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -59,6 +60,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import com.studio.videomaker.data.LocalMediaRecord
 import com.studio.videomaker.data.LocalTimelineRenderer
 import com.studio.videomaker.data.TimelineRenderClip
@@ -68,6 +71,7 @@ import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
 import java.util.UUID
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -128,6 +132,7 @@ fun EditorWorkspace(
         put("Fade", 0f); put("Vignette", 0f); put("Grain", 0f)
     } }
     val overlayItems = remember(projectId) { mutableStateListOf<String>().apply { addAll(loadTextLayers(draftFile)) } }
+    val imageOverlayPaths = remember(projectId) { mutableStateListOf<String>().apply { addAll(loadImageOverlays(draftFile)) } }
     val adjustmentByClip = remember(projectId) { androidx.compose.runtime.mutableStateMapOf<String, Map<String, Float>>().apply { putAll(loadClipAdjustments(draftFile)) } }
     LaunchedEffect(selectedClipId) {
         selectedClipId?.let { clipId -> adjustmentByClip[clipId]?.let { saved -> adjustmentValues.putAll(saved) } }
@@ -139,7 +144,7 @@ fun EditorWorkspace(
     val selectedMedia = mediaRecords.firstOrNull { it.mediaId == selectedClip?.mediaId }
     val selectedDuration = selectedClip?.let { (it.endMs - it.startMs).coerceAtLeast(1L) } ?: 1L
 
-    LaunchedEffect(clips.toList(), adjustmentByClip.toMap(), overlayItems.toList()) {
+    LaunchedEffect(clips.toList(), adjustmentByClip.toMap(), overlayItems.toList(), imageOverlayPaths.toList()) {
         runCatching {
             draftFile.parentFile?.mkdirs()
             val json = JSONObject()
@@ -157,6 +162,7 @@ fun EditorWorkspace(
                     }
                 })
                 .put("text_layers", JSONArray().apply { overlayItems.forEach { put(it) } })
+                .put("image_overlays", JSONArray().apply { imageOverlayPaths.forEach { put(it) } })
             val temp = File(draftFile.parentFile, ".edit-draft-v1.tmp")
             temp.writeText(json.toString(2), Charsets.UTF_8)
             check(temp.renameTo(draftFile) || (draftFile.delete() && temp.renameTo(draftFile)))
@@ -229,6 +235,25 @@ fun EditorWorkspace(
         selectClip(second)
     }
 
+    val imagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                val overlayDir = File(File(File(context.filesDir, "projects"), projectId), "overlays")
+                check(overlayDir.mkdirs() || overlayDir.isDirectory) { "Could not create overlay folder" }
+                val extension = context.contentResolver.getType(uri)?.substringAfter("/")?.substringBefore(";")?.take(8) ?: "img"
+                val target = File(overlayDir, "overlay-${UUID.randomUUID()}.$extension")
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    FileOutputStream(target).use { output -> input.copyTo(output) }
+                } ?: error("Could not read selected image")
+                require(target.length() > 0L) { "Selected image is empty" }
+                imageOverlayPaths.add(target.absolutePath)
+                exportStatus = "Photo overlay added to timeline"
+            }.onFailure { exportStatus = "Photo import failed: ${it.message}" }
+        }
+    }
+
     Scaffold(
         containerColor = EditBg,
         topBar = {
@@ -262,7 +287,7 @@ fun EditorWorkspace(
                                         volume = values["Volume"] ?: 1f
                                     )
                                 }
-                                val result = LocalTimelineRenderer.render(context, projectId, renderClips, overlayItems.toList())
+                                val result = LocalTimelineRenderer.render(context, projectId, renderClips, overlayItems.toList(), imageOverlayPaths.toList())
                                 exportStatus = "Export complete: ${result.outputFile.name} · ${formatTime(result.durationMs)}"
                             } catch (error: Exception) {
                                 exportStatus = "Export failed: ${error.message}"
@@ -311,7 +336,7 @@ fun EditorWorkspace(
                             }
                             "Overlay" -> {
                                 EditorTool("Add overlay", "▧", true) { overlayItems.add("Overlay layer ${overlayItems.count { it.startsWith("Overlay") } + 1}") }
-                                EditorTool("Photos", "▣", true) { }
+                                EditorTool("Photos", "▣", true) { imagePicker.launch(arrayOf("image/*")) }
                                 EditorTool("Opacity", "◐", overlayItems.any { it.startsWith("Overlay") }) { }
                                 EditorTool("Delete", "⌫", overlayItems.any { it.startsWith("Overlay") }) { overlayItems.removeAll { it.startsWith("Overlay") } }
                             }
@@ -510,6 +535,12 @@ fun EditorWorkspace(
                             Text(layer, color = EditText, fontSize = 10.sp, modifier = Modifier.weight(1f))
                             Text("00:00 — project end", color = EditMuted, fontSize = 9.sp)
                         }
+                    }
+                }
+                imageOverlayPaths.forEachIndexed { index, path ->
+                    Row(Modifier.fillMaxWidth().background(Color(0xFFE4F3FF), RoundedCornerShape(7.dp)).padding(horizontal = 9.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Photo overlay ${index + 1}", color = EditText, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                        Text(File(path).name, color = EditMuted, fontSize = 9.sp)
                     }
                 }
                 if (clips.isEmpty()) Text("Add a video from Media below to start editing.", color = EditMuted, fontSize = 11.sp)
@@ -713,6 +744,17 @@ private fun loadTextLayers(file: File): List<String> = runCatching {
     val json = JSONObject(file.readText(Charsets.UTF_8))
     val array = json.optJSONArray("text_layers") ?: return@runCatching emptyList()
     buildList { for (i in 0 until array.length()) add(array.getString(i)) }
+}.getOrDefault(emptyList())
+
+private fun loadImageOverlays(file: File): List<String> = runCatching {
+    val json = JSONObject(file.readText(Charsets.UTF_8))
+    val array = json.optJSONArray("image_overlays") ?: return@runCatching emptyList()
+    buildList {
+        for (i in 0 until array.length()) {
+            val path = array.getString(i)
+            if (File(path).isFile) add(path)
+        }
+    }
 }.getOrDefault(emptyList())
 
 private fun loadClipAdjustments(file: File): Map<String, Map<String, Float>> = runCatching {
