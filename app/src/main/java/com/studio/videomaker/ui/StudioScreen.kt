@@ -218,6 +218,10 @@ fun StudioScreen(
 
     LaunchedEffect(Unit) {
         localMediaRecords = LocalMediaStore(context).listMedia(activeProject.projectId)
+        lastLocalRender = LocalRenderEngine.latestRender(context, activeProject)
+        if (lastLocalRender != null) {
+            logger.log("INFO", "Local renderer", "Restored latest local export: ${lastLocalRender!!.outputFile.name}")
+        }
     }
 
     fun renderLocally(media: LocalMediaRecord) {
