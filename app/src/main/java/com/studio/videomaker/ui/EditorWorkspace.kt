@@ -559,7 +559,7 @@ fun EditorWorkspace(
                 }
                 // Persistent multi-track lane area; all layer types stay visible together.
                 @Composable
-                fun TimelineLane(label: String, glyph: String, tint: Color, content: @Composable Row.() -> Unit) {
+                fun TimelineLane(label: String, glyph: String, tint: Color, content: @Composable () -> Unit) {
                     Row(Modifier.fillMaxWidth().height(43.dp).background(Color(0xFF101217), RoundedCornerShape(7.dp)).padding(horizontal = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.width(64.dp), verticalArrangement = Arrangement.Center) {
                             Text(glyph, color = tint, fontSize = 15.sp, fontWeight = FontWeight.Bold)
