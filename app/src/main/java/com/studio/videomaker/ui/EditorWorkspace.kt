@@ -89,6 +89,9 @@ fun EditorWorkspace(
     val clips = remember(projectId) { mutableStateListOf<TimelineClip>().apply { addAll(loadDraft(draftFile, projectId, mediaRecords)) } }
     var selectedClipId by remember { mutableStateOf(clips.firstOrNull()?.clipId) }
     var playing by remember { mutableStateOf(false) }
+    val undoStack = remember(projectId) { mutableStateListOf<List<TimelineClip>>() }
+    val redoStack = remember(projectId) { mutableStateListOf<List<TimelineClip>>() }
+    var trimHistoryCaptured by remember { mutableStateOf(false) }
     var draftStatus by remember { mutableStateOf("Draft saved on this device") }
     val selectedClip = clips.firstOrNull { it.clipId == selectedClipId }
     val selectedMedia = mediaRecords.firstOrNull { it.mediaId == selectedClip?.mediaId }
@@ -112,9 +115,34 @@ fun EditorWorkspace(
             .onFailure { draftStatus = "Draft save failed: ${it.message}" }
     }
 
+    fun checkpoint() {
+        undoStack.add(clips.toList())
+        if (undoStack.size > 30) undoStack.removeAt(0)
+        redoStack.clear()
+    }
+
+    fun undo() {
+        if (undoStack.isEmpty()) return
+        redoStack.add(clips.toList())
+        val previous = undoStack.removeAt(undoStack.lastIndex)
+        clips.clear()
+        clips.addAll(previous)
+        selectedClipId = clips.firstOrNull()?.clipId
+    }
+
+    fun redo() {
+        if (redoStack.isEmpty()) return
+        undoStack.add(clips.toList())
+        val next = redoStack.removeAt(redoStack.lastIndex)
+        clips.clear()
+        clips.addAll(next)
+        selectedClipId = clips.firstOrNull()?.clipId
+    }
+
     fun addMedia(media: LocalMediaRecord) {
         val duration = media.durationMs ?: 0L
         if (duration <= 0L) return
+        checkpoint()
         val clip = TimelineClip(UUID.randomUUID().toString(), media.mediaId, 0L, duration)
         clips.add(clip)
         selectedClipId = clip.clipId
@@ -212,6 +240,10 @@ fun EditorWorkspace(
             }
 
             EditorPanelCard("TIMELINE", "${clips.size} clip(s) · ${timelineDuration(clips) / 1000}s total") {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { undo() }, enabled = undoStack.isNotEmpty(), modifier = Modifier.weight(1f)) { Text("Undo") }
+                    OutlinedButton(onClick = { redo() }, enabled = redoStack.isNotEmpty(), modifier = Modifier.weight(1f)) { Text("Redo") }
+                }
                 if (clips.isEmpty()) {
                     Text("Your timeline is empty. Add a video from the media bin.", color = EditorMuted, fontSize = 12.sp)
                 } else {
@@ -234,12 +266,14 @@ fun EditorWorkspace(
                                 TextButton(onClick = { selectedClipId = clip.clipId }) { Text("Select", color = EditorCyan) }
                                 TextButton(onClick = {
                                     if (index > 0) {
+                                        checkpoint()
                                         val item = clips.removeAt(index)
                                         clips.add(index - 1, item)
                                     }
                                 }, enabled = index > 0) { Text("↑", color = EditorText) }
                                 TextButton(onClick = {
                                     if (index < clips.lastIndex) {
+                                        checkpoint()
                                         val item = clips.removeAt(index)
                                         clips.add(index + 1, item)
                                     }
@@ -258,30 +292,54 @@ fun EditorWorkspace(
                     Slider(
                         value = selectedClip.startMs.toFloat().coerceIn(0f, maxMs.toFloat()),
                         onValueChange = { value ->
+                            if (!trimHistoryCaptured) { checkpoint(); trimHistoryCaptured = true }
                             updateSelected { it.copy(startMs = value.roundToLong().coerceIn(0L, it.endMs - 100L)) }
                         },
+                        onValueChangeFinished = { trimHistoryCaptured = false },
                         valueRange = 0f..maxMs.toFloat()
                     )
                     Text("Trim end · ${selectedClip.endMs / 1000}s", color = EditorText, fontSize = 11.sp)
                     Slider(
                         value = selectedClip.endMs.toFloat().coerceIn(1f, maxMs.toFloat()),
                         onValueChange = { value ->
+                            if (!trimHistoryCaptured) { checkpoint(); trimHistoryCaptured = true }
                             updateSelected { it.copy(endMs = value.roundToLong().coerceIn(it.startMs + 100L, maxMs)) }
                         },
+                        onValueChangeFinished = { trimHistoryCaptured = false },
                         valueRange = 1f..maxMs.toFloat()
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = {
                             val index = clips.indexOfFirst { it.clipId == selectedClip.clipId }
-                            if (index >= 0) clips.removeAt(index)
+                            if (index >= 0) {
+                                checkpoint()
+                                clips.removeAt(index)
+                            }
                             selectedClipId = clips.getOrNull(index.coerceAtMost(clips.lastIndex))?.clipId
-                        }, modifier = Modifier.weight(1f)) { Text("Remove clip") }
+                        }, modifier = Modifier.weight(1f)) { Text("Remove") }
                         Button(onClick = {
+                            checkpoint()
                             updateSelected { it.copy(startMs = 0L, endMs = maxMs) }
                         }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = EditorAccent)) {
                             Text("Reset trim")
                         }
                     }
+                    OutlinedButton(
+                        onClick = {
+                            val index = clips.indexOfFirst { it.clipId == selectedClip.clipId }
+                            val midpoint = (selectedClip.startMs + selectedClip.endMs) / 2L
+                            if (index >= 0 && midpoint > selectedClip.startMs && midpoint < selectedClip.endMs) {
+                                checkpoint()
+                                val original = clips[index]
+                                clips[index] = original.copy(endMs = midpoint)
+                                val second = original.copy(clipId = UUID.randomUUID().toString(), startMs = midpoint)
+                                clips.add(index + 1, second)
+                                selectedClipId = second.clipId
+                            }
+                        },
+                        enabled = selectedClip.endMs - selectedClip.startMs >= 200L,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Split at midpoint") }
                 }
             }
 
