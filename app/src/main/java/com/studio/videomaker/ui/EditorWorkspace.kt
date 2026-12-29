@@ -21,13 +21,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ContentCut
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Redo
-import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -49,6 +42,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -101,6 +95,7 @@ fun EditorWorkspace(
     var isPlaying by remember { mutableStateOf(false) }
     var playheadMs by remember { mutableStateOf(0L) }
     var showTrim by remember { mutableStateOf(false) }
+    var trimCheckpointCaptured by remember { mutableStateOf(false) }
     var draftStatus by remember { mutableStateOf("Saved on device") }
     var videoView by remember { mutableStateOf<VideoView?>(null) }
     val undoStack = remember(projectId) { mutableStateListOf<List<TimelineClip>>() }
@@ -216,17 +211,17 @@ fun EditorWorkspace(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    EditorTool("Split", Icons.Default.ContentCut, enabled = selectedClip != null && playheadMs >= 250L && selectedDuration - playheadMs >= 250L) { splitAtPlayhead() }
+                    EditorTool("Split", "✂", enabled = selectedClip != null && playheadMs >= 250L && selectedDuration - playheadMs >= 250L) { splitAtPlayhead() }
                     EditorTool(if (showTrim) "Close trim" else "Trim", null, enabled = selectedClip != null) { showTrim = !showTrim }
-                    EditorTool("Delete", Icons.Default.Delete, enabled = selectedClip != null) {
+                    EditorTool("Delete", "⌫", enabled = selectedClip != null) {
                         checkpoint()
                         val removed = selectedIndex
                         clips.removeAt(removed)
                         selectedClipId = clips.getOrNull(removed.coerceAtMost(clips.lastIndex))?.clipId
                         playheadMs = 0L; isPlaying = false
                     }
-                    EditorTool("Undo", Icons.Default.Undo, enabled = undoStack.isNotEmpty()) { undo() }
-                    EditorTool("Redo", Icons.Default.Redo, enabled = redoStack.isNotEmpty()) { redo() }
+                    EditorTool("Undo", "↶", enabled = undoStack.isNotEmpty()) { undo() }
+                    EditorTool("Redo", "↷", enabled = redoStack.isNotEmpty()) { redo() }
                 }
             }
         }
@@ -242,6 +237,7 @@ fun EditorWorkspace(
                 contentAlignment = Alignment.Center
             ) {
                 if (selectedMedia != null && selectedClip != null) {
+                    key(selectedClipId) {
                     AndroidView(
                         factory = { ctx ->
                             VideoView(ctx).apply {
@@ -259,6 +255,7 @@ fun EditorWorkspace(
                         },
                         modifier = Modifier.fillMaxSize()
                     )
+                    }
                     Surface(
                         color = EditPurple.copy(alpha = 0.92f),
                         shape = CircleShape,
@@ -364,12 +361,13 @@ fun EditorWorkspace(
                         value = selectedClip.startMs.toFloat(),
                         onValueChange = { value ->
                             val next = value.roundToLong().coerceIn(0L, selectedClip.endMs - 250L)
-                            checkpointTrimOnce(undoStack, clips, redoStack)
+                            if (!trimCheckpointCaptured) { checkpoint(); trimCheckpointCaptured = true }
                             clips[selectedIndex] = selectedClip.copy(startMs = next)
                             playheadMs = 0L
                             videoView?.pause(); isPlaying = false
                             videoView?.seekTo(next.toInt())
                         },
+                        onValueChangeFinished = { trimCheckpointCaptured = false },
                         valueRange = 0f..(selectedMedia.durationMs ?: selectedClip.endMs).toFloat()
                     )
                     Text("End: ${formatTime(selectedClip.endMs)}", color = EditCyan, fontSize = 11.sp)
@@ -378,11 +376,12 @@ fun EditorWorkspace(
                         onValueChange = { value ->
                             val max = selectedMedia.durationMs ?: selectedClip.endMs
                             val next = value.roundToLong().coerceIn(selectedClip.startMs + 250L, max)
-                            checkpointTrimOnce(undoStack, clips, redoStack)
+                            if (!trimCheckpointCaptured) { checkpoint(); trimCheckpointCaptured = true }
                             clips[selectedIndex] = selectedClip.copy(endMs = next)
                             if (playheadMs > next - selectedClip.startMs) playheadMs = next - selectedClip.startMs
                             videoView?.pause(); isPlaying = false
                         },
+                        onValueChangeFinished = { trimCheckpointCaptured = false },
                         valueRange = 250f..(selectedMedia.durationMs ?: selectedClip.endMs).toFloat()
                     )
                     Text("Tip: Start must stay before End. Split uses the playhead position.", color = EditMuted, fontSize = 10.sp)
@@ -411,26 +410,15 @@ fun EditorWorkspace(
 }
 
 @Composable
-private fun EditorTool(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector?, enabled: Boolean, onClick: () -> Unit) {
+private fun EditorTool(label: String, icon: String?, enabled: Boolean, onClick: () -> Unit) {
     Column(
         Modifier.width(68.dp).clickable(enabled = enabled, onClick = onClick).padding(vertical = 3.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        if (icon != null) Icon(icon, contentDescription = label, tint = if (enabled) EditText else EditMuted, modifier = Modifier.size(22.dp))
-        else Text("↔", color = if (enabled) EditText else EditMuted, fontSize = 20.sp)
+        Text(icon ?: "↔", color = if (enabled) EditText else EditMuted, fontSize = 21.sp)
         Text(label, color = if (enabled) EditText else EditMuted, fontSize = 10.sp)
     }
-}
-
-private fun checkpointTrimOnce(
-    undo: MutableList<List<TimelineClip>>,
-    clips: List<TimelineClip>,
-    redo: MutableList<List<TimelineClip>>
-) {
-    // Capture each slider gesture's starting state only; subsequent drag frames share this snapshot.
-    if (undo.isEmpty() || undo.lastOrNull() != clips.toList()) undo.add(clips.toList())
-    redo.clear()
 }
 
 private fun formatTime(ms: Long): String {
