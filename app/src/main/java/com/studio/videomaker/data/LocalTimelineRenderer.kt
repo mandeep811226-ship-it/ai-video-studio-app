@@ -191,7 +191,7 @@ object LocalTimelineRenderer {
             val concatenationItems = intermediateFiles.map { file ->
                 EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(file))).build()
             }
-            val sequence = EditedMediaItemSequence(*concatenationItems.toTypedArray())
+            val sequence = EditedMediaItemSequence(concatenationItems.first(), *concatenationItems.drop(1).toTypedArray())
             val composition = Composition.Builder(sequence).build()
             runTransform(context, pending.absolutePath) { transformer, path ->
                 transformer.start(composition, path)
