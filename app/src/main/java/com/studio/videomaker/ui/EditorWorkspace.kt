@@ -79,13 +79,13 @@ import java.util.UUID
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
-private val EditBg = Color(0xFFF7F7FC)
-private val EditPanel = Color(0xFFFFFFFF)
-private val EditTile = Color(0xFFF0EEFF)
-private val EditText = Color(0xFF171827)
-private val EditMuted = Color(0xFF72758A)
-private val EditPurple = Color(0xFF7047F5)
-private val EditCyan = Color(0xFF4A55C8)
+private val EditBg = Color(0xFF08090D)
+private val EditPanel = Color(0xFF17191F)
+private val EditTile = Color(0xFF252832)
+private val EditText = Color(0xFFF4F5F7)
+private val EditMuted = Color(0xFF9297A3)
+private val EditPurple = Color(0xFF21D4E8)
+private val EditCyan = Color(0xFF21D4E8)
 
 private data class TimelineClip(
     val clipId: String,
@@ -276,11 +276,11 @@ fun EditorWorkspace(
             TopAppBar(
                 title = {
                     Column {
-                        Text("MOTION EDITOR", color = EditText, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                        Text(projectName, color = EditMuted, fontSize = 11.sp)
+                        Text(projectName, color = EditText, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        Text(" ", color = EditMuted, fontSize = 1.sp)
                     }
                 },
-                navigationIcon = { TextButton(onClick = onClose) { Text("Back", color = EditCyan) } },
+                navigationIcon = { IconButton(onClick = onClose) { Text("×", color = EditText, fontSize = 28.sp) } },
                 actions = {
                     TextButton(enabled = !isExporting && clips.isNotEmpty(), onClick = {
                         coroutineScope.launch {
@@ -314,7 +314,7 @@ fun EditorWorkspace(
                                 isExporting = false
                             }
                         }
-                    }) { Text(if (isExporting) "Exporting…" else "Export", color = EditPurple, fontWeight = FontWeight.Bold) }
+                    }) { Text(if (isExporting) "…" else "Export", color = Color.Black, fontWeight = FontWeight.Bold) }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = EditBg)
             )
@@ -323,9 +323,9 @@ fun EditorWorkspace(
             Surface(color = EditPanel, tonalElevation = 8.dp) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        listOf("Edit", "Text", "Overlay", "Adjust").forEach { panel ->
+                        listOf("Edit" to "✂", "Text" to "T", "Overlay" to "▧", "Adjust" to "☷").forEach { (panel, glyph) ->
                             TextButton(onClick = { activePanel = panel }) {
-                                Text(panel, color = if (activePanel == panel) EditPurple else EditMuted, fontWeight = if (activePanel == panel) FontWeight.Bold else FontWeight.Normal)
+                                Text(glyph, color = if (activePanel == panel) EditPurple else EditMuted, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -378,9 +378,9 @@ fun EditorWorkspace(
         ) {
             // Compact preview header with undo/redo and full-screen controls.
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { undo() }, enabled = undoStack.isNotEmpty()) { Text("↶ Undo", color = if (undoStack.isNotEmpty()) EditText else EditMuted) }
-                TextButton(onClick = { redo() }, enabled = redoStack.isNotEmpty()) { Text("↷ Redo", color = if (redoStack.isNotEmpty()) EditText else EditMuted) }
-                TextButton(onClick = { fullscreenPreview = !fullscreenPreview }) { Text(if (fullscreenPreview) "Exit full" else "⛶ Full", color = EditCyan) }
+                IconButton(onClick = { undo() }, enabled = undoStack.isNotEmpty()) { Text("↶", color = if (undoStack.isNotEmpty()) EditText else EditMuted, fontSize = 25.sp) }
+                IconButton(onClick = { redo() }, enabled = redoStack.isNotEmpty()) { Text("↷", color = if (redoStack.isNotEmpty()) EditText else EditMuted, fontSize = 25.sp) }
+                IconButton(onClick = { fullscreenPreview = !fullscreenPreview }) { Text("⛶", color = EditCyan, fontSize = 22.sp) }
             }
             // Preview and transport controls
             Box(
@@ -442,8 +442,8 @@ fun EditorWorkspace(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(formatTime(playheadMs), color = EditText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                Text(if (selectedClip != null) formatTime(selectedDuration) else "00:00", color = EditMuted, fontSize = 12.sp)
+                Text(formatTimeFrames(playheadMs), color = EditText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text(if (selectedClip != null) formatTimeFrames(selectedDuration) else "00:00:00", color = EditMuted, fontSize = 12.sp)
             }
             if (selectedClip != null && selectedMedia != null) {
                 Column(Modifier.padding(horizontal = 14.dp)) {
@@ -545,9 +545,9 @@ fun EditorWorkspace(
                         val media = mediaRecords.firstOrNull { it.mediaId == clip.mediaId }
                         val selected = clip.clipId == selectedClipId
                         Surface(
-                            color = if (selected) Color(0xFFE9E5FF) else EditTile,
+                            color = if (selected) Color(0xFF15343A) else EditTile,
                             shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) EditPurple else Color(0xFFE2E2EF)),
+                            border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) EditPurple else Color(0xFF353A45)),
                             modifier = Modifier.width((148f * timelineZoom).coerceIn(74f, 520f).dp).height(76.dp).clickable { selectClip(clip) }
                         ) {
                             Column(Modifier.padding(9.dp), verticalArrangement = Arrangement.SpaceBetween) {
@@ -560,7 +560,7 @@ fun EditorWorkspace(
                 if (overlayItems.isNotEmpty()) {
                     Text("TEXT & OVERLAY TRACKS", color = EditCyan, fontWeight = FontWeight.Bold, fontSize = 10.sp)
                     overlayItems.forEach { layer ->
-                        Row(Modifier.fillMaxWidth().background(if (layer.startsWith("Text")) Color(0xFFFFF0D6) else Color(0xFFE4F3FF), RoundedCornerShape(7.dp)).padding(horizontal = 9.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().background(if (layer.startsWith("Text")) Color(0xFF393024) else Color(0xFF1C3038), RoundedCornerShape(7.dp)).padding(horizontal = 9.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(layer, color = EditText, fontSize = 10.sp, modifier = Modifier.weight(1f))
                             Text("00:00 — project end", color = EditMuted, fontSize = 9.sp)
                         }
@@ -590,7 +590,7 @@ fun EditorWorkspace(
             if (activePanel == "Adjust") {
                 Column(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF242424)).padding(14.dp),
+                        .background(Color(0xFF17191F)).padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -777,6 +777,13 @@ private fun EditorTool(label: String, icon: String?, enabled: Boolean, onClick: 
         Text(icon ?: "↔", color = if (enabled) EditText else EditMuted, fontSize = 21.sp)
         Text(label, color = if (enabled) EditText else EditMuted, fontSize = 10.sp)
     }
+}
+
+private fun formatTimeFrames(ms: Long, fps: Int = 30): String {
+    val safe = ms.coerceAtLeast(0L)
+    val totalSeconds = safe / 1000L
+    val frames = ((safe % 1000L) * fps / 1000L).toInt().coerceIn(0, fps - 1)
+    return "%02d:%02d:%02d".format(totalSeconds / 60L, totalSeconds % 60L, frames)
 }
 
 private fun formatTime(ms: Long): String {
