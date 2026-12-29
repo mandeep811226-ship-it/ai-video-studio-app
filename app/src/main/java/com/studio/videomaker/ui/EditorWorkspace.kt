@@ -247,7 +247,12 @@ fun EditorWorkspace(
                                     videoView = this
                                     if (isPlaying) start()
                                 }
-                                setOnCompletionListener { isPlaying = false; seekTo(selectedClip.startMs.toInt()) }
+                                setOnCompletionListener {
+                                    videoView?.pause()
+                                    isPlaying = false
+                                    videoView?.seekTo(selectedClip.startMs.toInt())
+                                    playheadMs = 0L
+                                }
                             }
                         },
                         update = { view ->
