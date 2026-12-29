@@ -61,12 +61,14 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.core.content.FileProvider
 import com.studio.videomaker.data.AiRouter
 import com.studio.videomaker.data.ExportHelper
 import com.studio.videomaker.data.GitHubRenderClient
 import com.studio.videomaker.data.KeyVault
 import com.studio.videomaker.data.LocalMediaRecord
 import com.studio.videomaker.data.LocalMediaStore
+import com.studio.videomaker.data.LocalRenderEngine
 import com.studio.videomaker.data.LocalProjectStore
 import com.studio.videomaker.data.RenderRequest
 import com.studio.videomaker.data.EventLogger
@@ -88,7 +90,7 @@ private val StudioAccent = Color(0xFF8B7CFF)
 private val StudioCyan = Color(0xFF55D6E8)
 private val StudioBorder = Color(0xFF26344C)
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, UnstableApi::class)
 @Composable
 fun StudioScreen(
     vault: KeyVault,
@@ -126,6 +128,8 @@ fun StudioScreen(
     var lastExportUri by remember { mutableStateOf<Uri?>(null) }
     var localMediaRecords by remember { mutableStateOf<List<LocalMediaRecord>>(emptyList()) }
     var mediaImportBusy by remember { mutableStateOf(false) }
+    var localRenderingMediaId by remember { mutableStateOf<String?>(null) }
+    var lastLocalRender by remember { mutableStateOf<LocalRenderEngine.RenderResult?>(null) }
 
     fun persistActiveRender(requestId: String, branch: String, digest: String, runId: Long) {
         renderPrefs.edit().putString(PREF_REQUEST_ID, requestId).putString(PREF_BRANCH, branch)
@@ -213,6 +217,44 @@ fun StudioScreen(
 
     LaunchedEffect(Unit) {
         localMediaRecords = LocalMediaStore(context).listMedia(activeProject.projectId)
+    }
+
+    fun renderLocally(media: LocalMediaRecord) {
+        if (localRenderingMediaId != null) return
+        localRenderingMediaId = media.mediaId
+        stage = "Rendering locally"
+        status = "Rendering ${media.displayName} on this device. Source media is not uploaded."
+        logger.log("INFO", "Local renderer", "Started local render for media_id=${media.mediaId}")
+        scope.launch {
+            val startedAt = System.currentTimeMillis()
+            try {
+                val result = LocalRenderEngine.renderSingleSourceVideo(context, activeProject, media)
+                lastLocalRender = result
+                stage = "Local render complete"
+                status = "Saved ${result.outputFile.name} locally (${result.sizeBytes / 1_048_576} MB)."
+                logger.log("SUCCESS", "Local renderer", "Completed ${result.outputFile.name}; duration_ms=${result.durationMs}; sha256=${result.sha256}; elapsed_ms=${System.currentTimeMillis() - startedAt}; source_uploaded=false")
+            } catch (error: Exception) {
+                stage = "Local render failed"
+                status = "Local render failed: ${error.message}"
+                logger.log("ERROR", "Local renderer", "${error.javaClass.simpleName}: ${error.message}")
+            } finally {
+                localRenderingMediaId = null
+            }
+        }
+    }
+
+    fun openLocalRender(file: File) {
+        runCatching {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "video/mp4")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(intent)
+        }.onFailure {
+            status = "Could not open the rendered video: ${it.message}"
+            logger.log("ERROR", "Local renderer", "Open output failed: ${it.message}")
+        }
     }
 
     val videoPicker = rememberLauncherForActivityResult(
@@ -398,11 +440,24 @@ fun StudioScreen(
                         } else {
                             Divider(color = StudioBorder)
                             localMediaRecords.forEach { media ->
-                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                     Text(media.displayName, color = StudioText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                     Text("${media.durationMs?.let { "${it / 1000}s" } ?: "Duration unavailable"}  •  ${media.width ?: "?"} × ${media.height ?: "?"}  •  ${media.sizeBytes / 1_048_576} MB", color = StudioMuted, fontSize = 11.sp)
                                     Text("Stored privately on device · SHA-256 recorded", color = StudioCyan, fontSize = 10.sp)
+                                    Button(onClick = { renderLocally(media) }, enabled = localRenderingMediaId == null && !mediaImportBusy, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(11.dp), colors = ButtonDefaults.buttonColors(containerColor = StudioAccent)) {
+                                        if (localRenderingMediaId == media.mediaId) {
+                                            CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp, color = Color.White)
+                                            Spacer(Modifier.width(8.dp))
+                                            Text("Rendering on device…")
+                                        } else Text("Render locally")
+                                    }
                                 }
+                                Divider(color = StudioBorder)
+                            }
+                            lastLocalRender?.let { result ->
+                                Text("Latest local export", color = StudioText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Text("${result.outputFile.name} · ${result.durationMs / 1000}s · ${result.width} × ${result.height}", color = StudioMuted, fontSize = 11.sp)
+                                OutlinedButton(onClick = { openLocalRender(result.outputFile) }, modifier = Modifier.fillMaxWidth()) { Text("Play rendered video") }
                             }
                         }
                     }
