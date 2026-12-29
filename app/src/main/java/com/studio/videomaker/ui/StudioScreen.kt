@@ -487,3 +487,4 @@ private fun studioFieldColors() = OutlinedTextFieldDefaults.colors(
     unfocusedLabelColor = StudioMuted,
     cursorColor = StudioCyan
 )
+}
