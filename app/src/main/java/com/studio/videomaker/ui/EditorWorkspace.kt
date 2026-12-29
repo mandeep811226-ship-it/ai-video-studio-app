@@ -488,6 +488,13 @@ fun EditorWorkspace(
                         },
                         valueRange = range
                     )
+                    if (control == "Text style") {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Text opacity", color = EditText, fontSize = 11.sp)
+                            Text("${(textOpacity * 100).roundToInt()}%", color = EditCyan, fontSize = 11.sp)
+                        }
+                        Slider(value = textOpacity, onValueChange = { textOpacity = it }, valueRange = 0f..1f)
+                    }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                         TextButton(onClick = { activeEditControl = null }) { Text("Done", color = EditCyan) }
                     }
