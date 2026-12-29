@@ -557,21 +557,39 @@ fun EditorWorkspace(
                         }
                     }
                 }
-                if (overlayItems.isNotEmpty()) {
-                    Text("TEXT & OVERLAY TRACKS", color = EditCyan, fontWeight = FontWeight.Bold, fontSize = 10.sp)
-                    overlayItems.forEach { layer ->
-                        Row(Modifier.fillMaxWidth().background(if (layer.startsWith("Text")) Color(0xFF393024) else Color(0xFF1C3038), RoundedCornerShape(7.dp)).padding(horizontal = 9.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(layer, color = EditText, fontSize = 10.sp, modifier = Modifier.weight(1f))
-                            Text("00:00 — project end", color = EditMuted, fontSize = 9.sp)
+                // Persistent multi-track lane area; all layer types stay visible together.
+                @Composable
+                fun TimelineLane(label: String, glyph: String, tint: Color, content: @Composable Row.() -> Unit) {
+                    Row(Modifier.fillMaxWidth().height(43.dp).background(Color(0xFF101217), RoundedCornerShape(7.dp)).padding(horizontal = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.width(64.dp), verticalArrangement = Arrangement.Center) {
+                            Text(glyph, color = tint, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            Text(label, color = EditMuted, fontSize = 8.sp, maxLines = 1)
+                        }
+                        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) { content() }
+                    }
+                }
+                TimelineLane("VIDEO", "▰", EditCyan) {
+                    clips.forEachIndexed { index, clip ->
+                        Surface(color = if (clip.clipId == selectedClipId) Color(0xFF15505A) else Color(0xFF26323A), shape = RoundedCornerShape(5.dp), modifier = Modifier.width((92f * timelineZoom).coerceIn(54f, 250f).dp).height(29.dp).clickable { selectClip(clip) }) {
+                            Box(contentAlignment = Alignment.Center) { Text("▥ ${index + 1}", color = Color.White, fontSize = 9.sp) }
                         }
                     }
+                    Box(Modifier.width(34.dp).height(29.dp).clip(RoundedCornerShape(5.dp)).background(Color(0xFF252832)), contentAlignment = Alignment.Center) { Text("+", color = EditText, fontSize = 18.sp) }
                 }
-                imageOverlayPaths.forEachIndexed { index, path ->
-                    Row(Modifier.fillMaxWidth().background(Color(0xFFE4F3FF), RoundedCornerShape(7.dp)).padding(horizontal = 9.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Photo overlay ${index + 1}", color = EditText, fontSize = 10.sp, modifier = Modifier.weight(1f))
-                        Text(File(path).name, color = EditMuted, fontSize = 9.sp)
-                    }
+                TimelineLane("AUDIO", "♫", Color(0xFF67D7A4)) {
+                    if (clips.isEmpty()) Text("＋ Add audio", color = EditMuted, fontSize = 10.sp)
+                    else Box(Modifier.width((clips.sumOf { it.endMs - it.startMs } / 1000f * 18f * timelineZoom).coerceAtLeast(80f).coerceAtMost(420f).dp).height(25.dp).clip(RoundedCornerShape(5.dp)).background(Color(0xFF244B3E)), contentAlignment = Alignment.CenterStart) { Text("  Audio track · add soundtrack", color = Color(0xFFB5F1D2), fontSize = 9.sp) }
                 }
+                TimelineLane("TEXT", "T", Color(0xFFFFC66D)) {
+                    if (overlayItems.isEmpty()) Text("＋ Add text", color = EditMuted, fontSize = 10.sp)
+                    overlayItems.forEachIndexed { index, layer -> Box(Modifier.width(110.dp).height(25.dp).clip(RoundedCornerShape(5.dp)).background(Color(0xFF59442B)).clickable { activePanel = "Text" }, contentAlignment = Alignment.CenterStart) { Text("  T  ${layer.take(15)}", color = Color.White, fontSize = 9.sp, maxLines = 1) } }
+                }
+                TimelineLane("OVERLAY", "▧", Color(0xFF8FC9FF)) {
+                    if (imageOverlayPaths.isEmpty()) Text("＋ Add overlay", color = EditMuted, fontSize = 10.sp)
+                    imageOverlayPaths.forEachIndexed { index, path -> Box(Modifier.width(100.dp).height(25.dp).clip(RoundedCornerShape(5.dp)).background(Color(0xFF254A64)).clickable { activePanel = "Overlay" }, contentAlignment = Alignment.Center) { Text("▧ Photo ${index + 1}", color = Color.White, fontSize = 9.sp) } }
+                }
+                TimelineLane("EFFECTS", "✧", Color(0xFFC2A0FF)) { Box(Modifier.width(110.dp).height(25.dp).clip(RoundedCornerShape(5.dp)).background(Color(0xFF3B3154)), contentAlignment = Alignment.Center) { Text("＋ Add effect", color = Color.White, fontSize = 9.sp) } }
+                TimelineLane("CAPTIONS", "▤", Color(0xFF8EDBE3)) { Box(Modifier.width(110.dp).height(25.dp).clip(RoundedCornerShape(5.dp)).background(Color(0xFF24434A)), contentAlignment = Alignment.Center) { Text("＋ Captions", color = Color.White, fontSize = 9.sp) } }
                 if (clips.isEmpty()) Text("Add a video from Media below to start editing.", color = EditMuted, fontSize = 11.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Selected clip", color = EditMuted, fontSize = 10.sp)
