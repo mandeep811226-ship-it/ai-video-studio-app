@@ -463,6 +463,8 @@ fun StudioScreen(
     }
 }
 
+}
+
 @Composable
 private fun KeyField(label: String, value: String, onValueChange: (String) -> Unit) {
     OutlinedTextField(
@@ -487,4 +489,4 @@ private fun studioFieldColors() = OutlinedTextFieldDefaults.colors(
     unfocusedLabelColor = StudioMuted,
     cursorColor = StudioCyan
 )
-}
+
