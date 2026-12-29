@@ -103,6 +103,7 @@ fun EditorWorkspace(
     var draftStatus by remember { mutableStateOf("Saved on device") }
     var videoView by remember { mutableStateOf<VideoView?>(null) }
     var timelineZoom by remember { mutableStateOf(1f) }
+    val timelineScrollState = rememberScrollState()
     var fullscreenPreview by remember { mutableStateOf(false) }
     var activePanel by remember { mutableStateOf("Edit") }
     val overlayItems = remember(projectId) { mutableStateListOf<String>() }
@@ -363,13 +364,22 @@ fun EditorWorkspace(
                     }
                 }
                 Text("${clips.size} clips · ${formatTime(clips.sumOf { it.endMs - it.startMs })}", color = EditMuted, fontSize = 10.sp)
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Zoom", color = EditMuted, fontSize = 10.sp)
+                    Slider(
+                        value = timelineZoom,
+                        onValueChange = { timelineZoom = it },
+                        valueRange = 0.5f..5f,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(Modifier.fillMaxWidth().horizontalScroll(timelineScrollState), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     val totalSeconds = (clips.sumOf { it.endMs - it.startMs } / 1000L).coerceIn(1L, 300L)
                     for (second in 0..totalSeconds.toInt()) {
                         Text(formatTime(second * 1000L), color = EditMuted, fontSize = 9.sp)
                     }
                 }
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(timelineScrollState), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     clips.forEachIndexed { index, clip ->
                         val media = mediaRecords.firstOrNull { it.mediaId == clip.mediaId }
                         val selected = clip.clipId == selectedClipId
