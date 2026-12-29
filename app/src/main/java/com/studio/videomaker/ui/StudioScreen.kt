@@ -274,6 +274,7 @@ fun StudioScreen(
                     val record = LocalMediaStore(context).importVideo(activeProject.projectId, uri)
                     localMediaRecords = LocalMediaStore(context).listMedia(activeProject.projectId)
                     status = "Video imported locally: ${record.displayName}"
+                    showEditor = true
                     logger.log("SUCCESS", "Local media", "Imported ${record.displayName}; bytes=${record.sizeBytes}; sha256=${record.sha256}")
                 } catch (error: Exception) {
                     status = "Local video import failed: ${error.message}"
@@ -368,6 +369,11 @@ fun StudioScreen(
                     KeyField("Gemini API key", gemini) { gemini = it }
                     KeyField("Groq API key", groq) { groq = it }
                     KeyField("OpenRouter API key", openRouter) { openRouter = it }
+                    Text("EXPORT LOCATION", color = StudioAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text(if (exportTreeUri.isBlank()) "Downloads / Motion Studio" else "Custom folder selected", color = StudioMuted, fontSize = 11.sp)
+                    OutlinedButton(onClick = { folderPicker.launch(null) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Choose export folder", color = StudioAccent)
+                    }
                     Text(
                         "Prototype note: credentials are stored on this device. A production release should move privileged GitHub access behind a secure backend.",
                         color = StudioMuted, fontSize = 11.sp, lineHeight = 16.sp
