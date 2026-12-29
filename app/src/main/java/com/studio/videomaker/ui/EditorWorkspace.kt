@@ -1,6 +1,7 @@
 package com.studio.videomaker.ui
 
 import android.net.Uri
+import android.content.Intent
 import android.widget.VideoView
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -65,6 +66,7 @@ import com.studio.videomaker.data.LocalMediaRecord
 import com.studio.videomaker.data.LocalTimelineRenderer
 import com.studio.videomaker.data.TimelineRenderClip
 import androidx.media3.common.util.UnstableApi
+import androidx.core.content.FileProvider
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import org.json.JSONArray
@@ -102,6 +104,7 @@ fun EditorWorkspace(
     val coroutineScope = rememberCoroutineScope()
     var isExporting by remember { mutableStateOf(false) }
     var exportStatus by remember { mutableStateOf("") }
+    var latestExportFile by remember { mutableStateOf<File?>(null) }
     var showTextDialog by remember { mutableStateOf(false) }
     var newText by remember { mutableStateOf("") }
     var activeEditControl by remember { mutableStateOf<String?>(null) }
@@ -299,6 +302,7 @@ fun EditorWorkspace(
                                     )
                                 }
                                 val result = LocalTimelineRenderer.render(context, projectId, renderClips, overlayItems.toList(), imageOverlayPaths.toList(), imageOverlayOpacity, textSizePx, textOpacity)
+                                latestExportFile = result.outputFile
                                 exportStatus = "Export complete: ${result.outputFile.name} · ${formatTime(result.durationMs)}"
                             } catch (error: Exception) {
                                 exportStatus = "Export failed: ${error.message}"
@@ -714,6 +718,21 @@ fun EditorWorkspace(
             }
             Text(draftStatus, color = EditCyan, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 16.dp))
             if (exportStatus.isNotBlank()) Text(exportStatus, color = EditCyan, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 16.dp))
+            latestExportFile?.takeIf { it.isFile }?.let { output ->
+                OutlinedButton(
+                    onClick = {
+                        runCatching {
+                            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", output)
+                            val intent = Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(uri, "video/mp4")
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            context.startActivity(intent)
+                        }.onFailure { exportStatus = "Could not open export: ${it.message}" }
+                    },
+                    modifier = Modifier.padding(horizontal = 14.dp).fillMaxWidth()
+                ) { Text("Play exported video", color = EditCyan) }
+            }
         }
     }
 
