@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -99,6 +101,10 @@ fun EditorWorkspace(
     var trimCheckpointCaptured by remember { mutableStateOf(false) }
     var draftStatus by remember { mutableStateOf("Saved on device") }
     var videoView by remember { mutableStateOf<VideoView?>(null) }
+    var timelineZoom by remember { mutableStateOf(1f) }
+    var fullscreenPreview by remember { mutableStateOf(false) }
+    var activePanel by remember { mutableStateOf("Edit") }
+    val overlayItems = remember(projectId) { mutableStateListOf<String>() }
     val undoStack = remember(projectId) { mutableStateListOf<List<TimelineClip>>() }
     val redoStack = remember(projectId) { mutableStateListOf<List<TimelineClip>>() }
     val selectedIndex = clips.indexOfFirst { it.clipId == selectedClipId }
@@ -207,33 +213,63 @@ fun EditorWorkspace(
         },
         bottomBar = {
             Surface(color = EditPanel, tonalElevation = 8.dp) {
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 7.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    EditorTool("Split", "✂", enabled = selectedClip != null && playheadMs >= 250L && selectedDuration - playheadMs >= 250L) { splitAtPlayhead() }
-                    EditorTool(if (showTrim) "Close trim" else "Trim", null, enabled = selectedClip != null) { showTrim = !showTrim }
-                    EditorTool("Delete", "⌫", enabled = selectedClip != null) {
-                        checkpoint()
-                        val removed = selectedIndex
-                        clips.removeAt(removed)
-                        selectedClipId = clips.getOrNull(removed.coerceAtMost(clips.lastIndex))?.clipId
-                        playheadMs = 0L; isPlaying = false
+                Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        listOf("Edit", "Text", "Overlay").forEach { panel ->
+                            TextButton(onClick = { activePanel = panel }) {
+                                Text(panel, color = if (activePanel == panel) EditPurple else EditMuted, fontWeight = if (activePanel == panel) FontWeight.Bold else FontWeight.Normal)
+                            }
+                        }
                     }
-                    EditorTool("Undo", "↶", enabled = undoStack.isNotEmpty()) { undo() }
-                    EditorTool("Redo", "↷", enabled = redoStack.isNotEmpty()) { redo() }
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        when (activePanel) {
+                            "Edit" -> {
+                                EditorTool("Trim", null, selectedClip != null) { showTrim = !showTrim }
+                                EditorTool("Split", "✂", selectedClip != null && playheadMs >= 250L && selectedDuration - playheadMs >= 250L) { splitAtPlayhead() }
+                                EditorTool("Speed", "↗", selectedClip != null) { }
+                                EditorTool("Duplicate", "▣", selectedClip != null) {
+                                    selectedClip?.let { clip -> checkpoint(); val copy = clip.copy(clipId = UUID.randomUUID().toString()); clips.add(selectedIndex + 1, copy); selectClip(copy) }
+                                }
+                                EditorTool("Volume", "♫", selectedClip != null) { }
+                                EditorTool("Crop", "□", selectedClip != null) { }
+                                EditorTool("Adjust", "☷", selectedClip != null) { }
+                                EditorTool("Delete", "⌫", selectedClip != null) {
+                                    checkpoint(); val removed = selectedIndex; clips.removeAt(removed)
+                                    selectedClipId = clips.getOrNull(removed.coerceAtMost(clips.lastIndex))?.clipId
+                                    playheadMs = 0L; isPlaying = false
+                                }
+                            }
+                            "Text" -> {
+                                EditorTool("Add text", "T", true) { overlayItems.add("Text layer ${overlayItems.count { it.startsWith("Text") } + 1}") }
+                                EditorTool("Style", "Aa", overlayItems.any { it.startsWith("Text") }) { }
+                                EditorTool("Animation", "✦", overlayItems.any { it.startsWith("Text") }) { }
+                                EditorTool("Delete", "⌫", overlayItems.any { it.startsWith("Text") }) { overlayItems.removeAll { it.startsWith("Text") } }
+                            }
+                            else -> {
+                                EditorTool("Add overlay", "▧", true) { overlayItems.add("Overlay layer ${overlayItems.count { it.startsWith("Overlay") } + 1}") }
+                                EditorTool("Photos", "▣", true) { }
+                                EditorTool("Opacity", "◐", overlayItems.any { it.startsWith("Overlay") }) { }
+                                EditorTool("Delete", "⌫", overlayItems.any { it.startsWith("Overlay") }) { overlayItems.removeAll { it.startsWith("Overlay") } }
+                            }
+                        }
+                    }
                 }
             }
         }
     ) { padding ->
         Column(
             Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(bottom = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
+            // Compact preview header with undo/redo and full-screen controls.
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { undo() }, enabled = undoStack.isNotEmpty()) { Text("↶ Undo", color = if (undoStack.isNotEmpty()) EditText else EditMuted) }
+                TextButton(onClick = { redo() }, enabled = redoStack.isNotEmpty()) { Text("↷ Redo", color = if (redoStack.isNotEmpty()) EditText else EditMuted) }
+                TextButton(onClick = { fullscreenPreview = !fullscreenPreview }) { Text(if (fullscreenPreview) "Exit full" else "⛶ Full", color = EditCyan) }
+            }
             // Preview and transport controls
             Box(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(270.dp)
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(if (fullscreenPreview) 430.dp else 250.dp)
                     .clip(RoundedCornerShape(18.dp)).background(Color.Black),
                 contentAlignment = Alignment.Center
             ) {
@@ -318,7 +354,19 @@ fun EditorWorkspace(
             ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("TIMELINE", color = EditText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                    Text("${clips.size} clips · ${formatTime(clips.sumOf { it.endMs - it.startMs })}", color = EditMuted, fontSize = 10.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { timelineZoom = (timelineZoom / 1.25f).coerceAtLeast(0.5f) }) { Text("−", color = EditCyan) }
+                        Text("${(timelineZoom * 100).roundToInt()}%", color = EditMuted, fontSize = 10.sp)
+                        TextButton(onClick = { timelineZoom = (timelineZoom * 1.25f).coerceAtMost(5f) }) { Text("+", color = EditCyan) }
+                        TextButton(onClick = { timelineZoom = 1f }) { Text("Fit", color = EditCyan, fontSize = 10.sp) }
+                    }
+                }
+                Text("${clips.size} clips · ${formatTime(clips.sumOf { it.endMs - it.startMs })}", color = EditMuted, fontSize = 10.sp)
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    val totalSeconds = (clips.sumOf { it.endMs - it.startMs } / 1000L).coerceIn(1L, 300L)
+                    for (second in 0..totalSeconds.toInt()) {
+                        Text(formatTime(second * 1000L), color = EditMuted, fontSize = 9.sp)
+                    }
                 }
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     clips.forEachIndexed { index, clip ->
@@ -328,12 +376,21 @@ fun EditorWorkspace(
                             color = if (selected) Color(0xFFE9E5FF) else EditTile,
                             shape = RoundedCornerShape(10.dp),
                             border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) EditPurple else Color(0xFFE2E2EF)),
-                            modifier = Modifier.width(148.dp).height(76.dp).clickable { selectClip(clip) }
+                            modifier = Modifier.width((148f * timelineZoom).coerceIn(74f, 520f).dp).height(76.dp).clickable { selectClip(clip) }
                         ) {
                             Column(Modifier.padding(9.dp), verticalArrangement = Arrangement.SpaceBetween) {
                                 Text("${index + 1}. ${media?.displayName ?: "Missing media"}", color = EditText, fontSize = 10.sp, maxLines = 2)
                                 Text(formatTime(clip.endMs - clip.startMs), color = EditCyan, fontSize = 10.sp)
                             }
+                        }
+                    }
+                }
+                if (overlayItems.isNotEmpty()) {
+                    Text("TEXT & OVERLAY TRACKS", color = EditCyan, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                    overlayItems.forEach { layer ->
+                        Row(Modifier.fillMaxWidth().background(if (layer.startsWith("Text")) Color(0xFFFFF0D6) else Color(0xFFE4F3FF), RoundedCornerShape(7.dp)).padding(horizontal = 9.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(layer, color = EditText, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                            Text("00:00 — project end", color = EditMuted, fontSize = 9.sp)
                         }
                     }
                 }
