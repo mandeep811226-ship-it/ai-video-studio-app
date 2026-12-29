@@ -8,10 +8,12 @@ import android.text.style.AbsoluteSizeSpan
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
 import android.graphics.Typeface
+import android.graphics.BitmapFactory
 import androidx.media3.common.MediaItem
 import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.Brightness
+import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.Contrast
 import androidx.media3.effect.Crop
 import androidx.media3.effect.HslAdjustment
@@ -59,7 +61,8 @@ object LocalTimelineRenderer {
         context: Context,
         projectId: String,
         clips: List<TimelineRenderClip>,
-        textLayers: List<String>
+        textLayers: List<String>,
+        imageOverlayPaths: List<String> = emptyList()
     ): RenderResult {
         require(projectId.matches(Regex("[A-Za-z0-9_-]{1,80}"))) { "Invalid project ID" }
         require(clips.isNotEmpty()) { "Add at least one video clip before exporting" }
@@ -111,7 +114,8 @@ object LocalTimelineRenderer {
             if (clip.filter == "Mono") videoEffects.add(RgbFilter.createGrayscaleFilter())
 
             if (textLayers.isNotEmpty()) {
-                val overlays = textLayers.filter { it.isNotBlank() }.map { text ->
+                val overlays = mutableListOf<androidx.media3.effect.TextureOverlay>()
+                textLayers.filter { it.isNotBlank() }.forEach { text ->
                     val styled = SpannableString(text)
                     styled.setSpan(AbsoluteSizeSpan(54, true), 0, styled.length, 0)
                     styled.setSpan(ForegroundColorSpan(android.graphics.Color.WHITE), 0, styled.length, 0)
@@ -120,7 +124,17 @@ object LocalTimelineRenderer {
                         .setBackgroundFrameAnchor(0f, -0.72f)
                         .setOverlayFrameAnchor(0f, 0f)
                         .build()
-                    TextOverlay.createStaticTextOverlay(styled, settings)
+                    overlays.add(TextOverlay.createStaticTextOverlay(styled, settings))
+                }
+                imageOverlayPaths.forEach { path ->
+                    val imageFile = File(path).canonicalFile
+                    require(imageFile.isFile && imageFile.length() > 0L) { "An overlay image is missing" }
+                    val bitmap = BitmapFactory.decodeFile(imageFile.absolutePath) ?: error("Could not decode overlay image")
+                    val settings = StaticOverlaySettings.Builder()
+                        .setScale(0.7f, 0.7f)
+                        .setBackgroundFrameAnchor(0f, 0f)
+                        .build()
+                    overlays.add(BitmapOverlay.createStaticBitmapOverlay(bitmap, settings))
                 }
                 if (overlays.isNotEmpty()) videoEffects.add(OverlayEffect(overlays))
             }
