@@ -168,30 +168,33 @@ object LocalTimelineRenderer {
                 .build()
         }
 
-        val sequence = EditedMediaItemSequence(*editedItems.toTypedArray())
-        val composition = Composition.Builder(sequence).build()
         val projectDir = File(File(context.filesDir, "projects"), projectId)
         val exportDir = File(projectDir, "exports")
         check(exportDir.mkdirs() || exportDir.isDirectory) { "Could not create project export directory" }
         val renderId = "timeline-${System.currentTimeMillis()}"
         val pending = File(exportDir, ".$renderId.pending.mp4")
         val output = File(exportDir, "$renderId.mp4")
+        val intermediateDir = File(context.cacheDir, "motion-${projectId}-${renderId}")
+        check(intermediateDir.mkdirs() || intermediateDir.isDirectory) { "Could not create temporary render directory" }
 
         try {
-            suspendCancellableCoroutine<Unit> { continuation ->
-                val transformer = Transformer.Builder(context)
-                    .setVideoMimeType("video/avc")
-                    .setAudioMimeType("audio/mp4a-latm")
-                    .addListener(object : Transformer.Listener {
-                        override fun onCompleted(composition: Composition, exportResult: ExportResult) {
-                            if (continuation.isActive) continuation.resume(Unit)
-                        }
-                        override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
-                            if (continuation.isActive) continuation.resumeWithException(exportException)
-                        }
-                    }).build()
-                continuation.invokeOnCancellation { runCatching { transformer.cancel() } }
-                transformer.start(composition, pending.absolutePath)
+            // Media3 1.4.1 has a sequence-effects issue: effects on later items may be skipped.
+            // Render each edited clip independently, then concatenate the already-processed files.
+            val intermediateFiles = editedItems.mapIndexed { index, editedItem ->
+                val intermediate = File(intermediateDir, "clip-${index + 1}.mp4")
+                runTransform(context, intermediate.absolutePath) { transformer, path ->
+                    transformer.start(editedItem, path)
+                }
+                check(intermediate.isFile && intermediate.length() > 0L) { "Intermediate clip ${index + 1} failed to render" }
+                intermediate
+            }
+            val concatenationItems = intermediateFiles.map { file ->
+                EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(file))).build()
+            }
+            val sequence = EditedMediaItemSequence(*concatenationItems.toTypedArray())
+            val composition = Composition.Builder(sequence).build()
+            runTransform(context, pending.absolutePath) { transformer, path ->
+                transformer.start(composition, path)
             }
             check(pending.isFile && pending.length() > 0L) { "Renderer completed without an MP4" }
             val metadata = probe(pending)
@@ -218,6 +221,30 @@ object LocalTimelineRenderer {
             pending.delete()
             output.delete()
             throw error
+        } finally {
+            intermediateDir.deleteRecursively()
+        }
+    }
+
+    private suspend fun runTransform(
+        context: Context,
+        outputPath: String,
+        start: (Transformer, String) -> Unit
+    ) {
+        suspendCancellableCoroutine<Unit> { continuation ->
+            val transformer = Transformer.Builder(context)
+                .setVideoMimeType("video/avc")
+                .setAudioMimeType("audio/mp4a-latm")
+                .addListener(object : Transformer.Listener {
+                    override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                        if (continuation.isActive) continuation.resume(Unit)
+                    }
+                    override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                        if (continuation.isActive) continuation.resumeWithException(exportException)
+                    }
+                }).build()
+            continuation.invokeOnCancellation { runCatching { transformer.cancel() } }
+            start(transformer, outputPath)
         }
     }
 
