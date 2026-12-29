@@ -9,6 +9,7 @@ import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
 import android.graphics.Typeface
 import androidx.media3.common.MediaItem
+import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.Brightness
 import androidx.media3.effect.Contrast
@@ -18,6 +19,9 @@ import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.RgbFilter
 import androidx.media3.effect.StaticOverlaySettings
 import androidx.media3.effect.TextOverlay
+import androidx.media3.effect.SpeedChangeEffect
+import androidx.media3.common.audio.ChannelMixingAudioProcessor
+import androidx.media3.common.audio.ChannelMixingMatrix
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
@@ -42,7 +46,9 @@ data class TimelineRenderClip(
     val saturation: Float = 0f,
     val hue: Float = 0f,
     val crop: Float = 0f,
-    val filter: String = "Original"
+    val filter: String = "Original",
+    val speed: Float = 1f,
+    val volume: Float = 1f
 )
 
 @UnstableApi
@@ -72,6 +78,22 @@ object LocalTimelineRenderer {
                 ).build()
 
             val videoEffects = mutableListOf<androidx.media3.common.Effect>()
+            val audioProcessors = mutableListOf<androidx.media3.common.audio.AudioProcessor>()
+            val speed = clip.speed.coerceIn(0.25f, 4f)
+            if (speed != 1f) {
+                videoEffects.add(SpeedChangeEffect(speed))
+                val sonic = SonicAudioProcessor()
+                sonic.setSpeed(speed)
+                sonic.setPitch(1f)
+                audioProcessors.add(sonic)
+            }
+            if (clip.volume < 0.999f) {
+                val mixer = ChannelMixingAudioProcessor()
+                val gain = clip.volume.coerceIn(0f, 1f)
+                mixer.putChannelMixingMatrix(ChannelMixingMatrix(1, 1, floatArrayOf(gain)))
+                mixer.putChannelMixingMatrix(ChannelMixingMatrix(2, 2, floatArrayOf(gain, 0f, 0f, gain)))
+                audioProcessors.add(mixer)
+            }
             if (clip.brightness != 0f) videoEffects.add(Brightness(clip.brightness.coerceIn(-1f, 1f)))
             if (clip.contrast != 0f) videoEffects.add(Contrast(clip.contrast.coerceIn(-1f, 1f)))
             if (clip.saturation != 0f || clip.hue != 0f) {
@@ -104,7 +126,7 @@ object LocalTimelineRenderer {
             }
 
             EditedMediaItem.Builder(mediaItem)
-                .setEffects(Effects(emptyList(), videoEffects))
+                .setEffects(Effects(audioProcessors, videoEffects))
                 .build()
         }
 
