@@ -2,6 +2,8 @@ package com.studio.videomaker.data
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.security.MessageDigest
 import java.util.UUID
 import kotlin.math.max
 
@@ -22,6 +24,21 @@ object EditPlanBuilder {
         require(media.mediaId.isNotBlank()) { "Media ID is missing" }
         require(media.sha256.matches(Regex("^[a-fA-F0-9]{64}$"))) { "Media SHA-256 is invalid" }
         require(media.localPath.isNotBlank()) { "Local media path is missing" }
+        val sourceFile = File(media.localPath).canonicalFile
+        val mediaDirectory = sourceFile.parentFile
+        require(sourceFile.isFile && sourceFile.length() == media.sizeBytes) {
+            "Local source video is missing or its size has changed"
+        }
+        require(
+            mediaDirectory?.name == "media" &&
+                mediaDirectory.parentFile?.name == project.projectId
+        ) { "Source video is outside this project's local media directory" }
+        val actualSha256 = MessageDigest.getInstance("SHA-256")
+            .digest(sourceFile.readBytes())
+            .joinToString("") { "%02x".format(it) }
+        require(actualSha256.equals(media.sha256, ignoreCase = true)) {
+            "Local source video failed SHA-256 integrity verification"
+        }
         require(media.durationMs != null && media.durationMs > 0L) {
             "A valid video duration is required to create an edit plan"
         }
