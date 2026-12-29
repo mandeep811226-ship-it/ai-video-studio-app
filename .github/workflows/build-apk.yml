@@ -1,10 +1,6 @@
 name: Build APK
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'app/src/main/java/com/studio/videomaker/ui/EditorWorkspace.kt'
   workflow_dispatch:
 
 jobs:
