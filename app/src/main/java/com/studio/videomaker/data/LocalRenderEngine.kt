@@ -142,6 +142,9 @@ object LocalRenderEngine {
                     require(json.getString("project_id") == project.projectId)
                     val output = File(exportDir, json.getString("output_file")).canonicalFile
                     require(output.parentFile == exportDir.canonicalFile && output.isFile && output.length() > 0L)
+                    require(output.length() == json.getLong("size_bytes"))
+                    val expectedHash = json.getString("output_sha256")
+                    require(expectedHash.matches(Regex("[0-9a-f]{64}")) && sha256(output) == expectedHash)
                     val metadata = probe(output)
                     require(metadata.first > 0L && metadata.second > 0 && metadata.third > 0)
                     RenderResult(
@@ -150,7 +153,7 @@ object LocalRenderEngine {
                         width = metadata.second,
                         height = metadata.third,
                         sizeBytes = output.length(),
-                        sha256 = json.getString("output_sha256")
+                        sha256 = expectedHash
                     )
                 }.getOrNull()
             }
@@ -160,11 +163,17 @@ object LocalRenderEngine {
         val retriever = MediaMetadataRetriever()
         return try {
             retriever.setDataSource(file.absolutePath)
-            Triple(
-                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L,
-                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0,
-                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
-            )
+            val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull() ?: 0L
+            val encodedWidth = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+                ?.toIntOrNull() ?: 0
+            val encodedHeight = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                ?.toIntOrNull() ?: 0
+            val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)
+                ?.toIntOrNull()?.let { ((it % 360) + 360) % 360 } ?: 0
+            val displayWidth = if (rotation == 90 || rotation == 270) encodedHeight else encodedWidth
+            val displayHeight = if (rotation == 90 || rotation == 270) encodedWidth else encodedHeight
+            Triple(durationMs, displayWidth, displayHeight)
         } finally {
             retriever.release()
         }
@@ -207,7 +216,11 @@ object LocalRenderEngine {
             .put("storage", "app_private_local")
             .put("renderer", "androidx_media3_transformer")
             .put("source_uploaded", false)
-        temp.writeText(json.toString(2), Charsets.UTF_8)
-        check(temp.renameTo(manifest)) { "Could not save render manifest" }
+        try {
+            temp.writeText(json.toString(2), Charsets.UTF_8)
+            check(temp.renameTo(manifest)) { "Could not save render manifest" }
+        } finally {
+            if (temp.exists()) temp.delete()
+        }
     }
 }
