@@ -2,6 +2,9 @@ name: Build APK
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
 
 jobs:
   build:
@@ -9,13 +12,11 @@ jobs:
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
-
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: "temurin"
           java-version: "17"
-
       - name: Install Gradle CLI (if gradlew is missing)
         run: |
           if [ ! -f "./gradlew" ]; then
@@ -27,13 +28,10 @@ jobs:
             gradle wrapper --gradle-version "${GRADLE_VERSION}" --distribution-type bin
           fi
           chmod +x ./gradlew
-
       - name: Setup Gradle Cache
         uses: gradle/actions/setup-gradle@v4
-
       - name: Build Debug APK
         run: ./gradlew assembleDebug --stacktrace
-
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
