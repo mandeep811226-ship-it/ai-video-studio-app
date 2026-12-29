@@ -75,6 +75,38 @@ class LocalMediaStore(private val context: Context) {
         }
     }
 
+    /** Reads persisted media manifests and ignores records whose local bytes are missing. */
+    fun listMedia(projectId: String): List<LocalMediaRecord> {
+        require(projectId.matches(Regex("[A-Za-z0-9_-]{1,80}"))) { "Invalid project ID" }
+        val mediaDir = File(File(File(context.filesDir, "projects"), projectId), "media")
+        if (!mediaDir.isDirectory) return emptyList()
+        return mediaDir.listFiles { file -> file.isFile && file.extension.equals("json", ignoreCase = true) }
+            .orEmpty()
+            .mapNotNull { manifest ->
+                runCatching {
+                    val json = JSONObject(manifest.readText(Charsets.UTF_8))
+                    val path = json.getString("uri")
+                    val mediaFile = File(path)
+                    if (!mediaFile.isFile || !mediaFile.canonicalPath.startsWith(mediaDir.canonicalPath + File.separator)) {
+                        return@runCatching null
+                    }
+                    LocalMediaRecord(
+                        mediaId = json.getString("media_id"),
+                        projectId = json.getString("project_id"),
+                        localPath = mediaFile.absolutePath,
+                        displayName = json.getString("display_name"),
+                        mimeType = json.getString("mime_type"),
+                        sizeBytes = json.getLong("size_bytes"),
+                        sha256 = json.getString("sha256"),
+                        durationMs = if (json.isNull("duration_ms")) null else json.getLong("duration_ms"),
+                        width = if (json.isNull("width")) null else json.getInt("width"),
+                        height = if (json.isNull("height")) null else json.getInt("height")
+                    )
+                }.getOrNull()
+            }
+            .sortedBy { it.displayName.lowercase() }
+    }
+
     private fun queryDisplayName(uri: Uri): String? = runCatching {
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
