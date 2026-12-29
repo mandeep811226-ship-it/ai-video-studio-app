@@ -12,6 +12,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.RectF
 import androidx.media3.common.MediaItem
 import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.util.UnstableApi
@@ -150,7 +151,12 @@ object LocalTimelineRenderer {
                     val bitmap = BitmapFactory.decodeFile(imageFile.absolutePath) ?: error("Could not decode overlay image")
                     val alpha = (imageOverlayOpacity.coerceIn(0f, 1f) * 255f).toInt()
                     val overlayBitmap = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
-                    Canvas(overlayBitmap).drawBitmap(bitmap, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.alpha = alpha })
+                    Canvas(overlayBitmap).drawBitmap(
+                        bitmap,
+                        null,
+                        RectF(bitmap.width * 0.2f, bitmap.height * 0.2f, bitmap.width * 0.8f, bitmap.height * 0.8f),
+                        Paint(Paint.ANTI_ALIAS_FLAG).apply { this.alpha = alpha }
+                    )
                     overlays.add(BitmapOverlay.createStaticBitmapOverlay(overlayBitmap))
                 }
                 if (overlays.isNotEmpty()) videoEffects.add(OverlayEffect(ImmutableList.copyOf(overlays)))
