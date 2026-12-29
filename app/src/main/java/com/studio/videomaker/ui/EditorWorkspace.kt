@@ -199,7 +199,7 @@ fun EditorWorkspace(
                                 view.setOnPreparedListener { player ->
                                     player.isLooping = true
                                     seekTo(selectedClip?.startMs?.toInt() ?: 0)
-                                    if (playing) start()
+                                    if (playing) view.start()
                                 }
                             } else {
                                 if (!view.isPlaying && playing) view.start()
