@@ -198,7 +198,7 @@ fun EditorWorkspace(
                                 view.setVideoURI(Uri.fromFile(File(selectedMedia.localPath)))
                                 view.setOnPreparedListener { player ->
                                     player.isLooping = true
-                                    seekTo(selectedClip?.startMs?.toInt() ?: 0)
+                                    view.seekTo(selectedClip?.startMs?.toInt() ?: 0)
                                     if (playing) view.start()
                                 }
                             } else {
