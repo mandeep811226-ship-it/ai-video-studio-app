@@ -46,6 +46,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -278,9 +279,7 @@ fun EditorWorkspace(
                         }
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                contentDescription = if (isPlaying) "Pause" else "Play",
-                                tint = Color.White, modifier = Modifier.size(38.dp))
+                            Text(if (isPlaying) "Ⅱ" else "▶", color = Color.White, fontSize = 28.sp)
                         }
                     }
                 } else {
