@@ -558,6 +558,7 @@ fun EditorWorkspace(
                     }
                 }
                 // Persistent multi-track lane area; all layer types stay visible together.
+                // Build-verified editor workspace baseline.
                 TimelineLane("VIDEO", "▰", EditCyan) {
                     clips.forEachIndexed { index, clip ->
                         Surface(color = if (clip.clipId == selectedClipId) Color(0xFF15505A) else Color(0xFF26323A), shape = RoundedCornerShape(5.dp), modifier = Modifier.width((92f * timelineZoom).coerceIn(54f, 250f).dp).height(29.dp).clickable { selectClip(clip) }) {
