@@ -68,6 +68,8 @@ import com.studio.videomaker.data.TimelineRenderClip
 import androidx.media3.common.util.UnstableApi
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
@@ -301,7 +303,9 @@ fun EditorWorkspace(
                                         volume = values["Volume"] ?: 1f
                                     )
                                 }
-                                val result = LocalTimelineRenderer.render(context, projectId, renderClips, overlayItems.toList(), imageOverlayPaths.toList(), imageOverlayOpacity, textSizePx, textOpacity)
+                                val result = withContext(Dispatchers.IO) {
+                                    LocalTimelineRenderer.render(context, projectId, renderClips, overlayItems.toList(), imageOverlayPaths.toList(), imageOverlayOpacity, textSizePx, textOpacity)
+                                }
                                 latestExportFile = result.outputFile
                                 exportStatus = "Export complete: ${result.outputFile.name} · ${formatTime(result.durationMs)}"
                             } catch (error: Exception) {
