@@ -82,14 +82,14 @@ private const val PREF_BRANCH = "branch"
 private const val PREF_DIGEST = "payload_sha256"
 private const val PREF_RUN_ID = "run_id"
 
-private val StudioBackground = Color(0xFF080D18)
-private val StudioSurface = Color(0xFF111A2B)
-private val StudioSurfaceRaised = Color(0xFF172338)
-private val StudioText = Color(0xFFF3F6FC)
-private val StudioMuted = Color(0xFF91A0B8)
-private val StudioAccent = Color(0xFF8B7CFF)
-private val StudioCyan = Color(0xFF55D6E8)
-private val StudioBorder = Color(0xFF26344C)
+private val StudioBackground = Color(0xFFF7F7FC)
+private val StudioSurface = Color(0xFFFFFFFF)
+private val StudioSurfaceRaised = Color(0xFFF0EEFF)
+private val StudioText = Color(0xFF171827)
+private val StudioMuted = Color(0xFF72758A)
+private val StudioAccent = Color(0xFF7047F5)
+private val StudioCyan = Color(0xFF4A55C8)
+private val StudioBorder = Color(0xFFE2E2EF)
 
 @OptIn(ExperimentalMaterial3Api::class, UnstableApi::class)
 @Composable
@@ -516,7 +516,7 @@ fun StudioScreen(
                                 Text("Render quality", color = StudioText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                 Text("720p preview · faster generation", color = StudioMuted, fontSize = 11.sp)
                             }
-                            Surface(color = Color(0xFF242347), shape = RoundedCornerShape(10.dp)) {
+                            Surface(color = Color(0xFFE9E5FF), shape = RoundedCornerShape(10.dp)) {
                                 Text("720p", modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp), color = StudioCyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                             }
                         }
@@ -544,7 +544,7 @@ fun StudioScreen(
                             enabled = !busy && topic.isNotBlank(),
                             modifier = Modifier.fillMaxWidth().height(52.dp),
                             shape = RoundedCornerShape(15.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = StudioAccent, disabledContainerColor = Color(0xFF3B3B55))
+                            colors = ButtonDefaults.buttonColors(containerColor = StudioAccent, disabledContainerColor = Color(0xFFDCD9E8))
                         ) {
                             Text("✦   Generate video plan", fontWeight = FontWeight.Bold, fontSize = 14.sp)
                         }
@@ -568,7 +568,7 @@ fun StudioScreen(
                             enabled = !busy && (jobJson.isNotBlank() || activeRequestId.isNotBlank()),
                             modifier = Modifier.fillMaxWidth().height(52.dp),
                             shape = RoundedCornerShape(15.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = StudioCyan, contentColor = Color(0xFF07131D), disabledContainerColor = Color(0xFF344452))
+                            colors = ButtonDefaults.buttonColors(containerColor = StudioCyan, contentColor = Color.White, disabledContainerColor = Color(0xFFDCD9E8))
                         ) {
                             if (isRendering) {
                                 CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
