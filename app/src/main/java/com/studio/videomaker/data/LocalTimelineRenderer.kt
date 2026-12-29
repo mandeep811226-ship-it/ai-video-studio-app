@@ -112,7 +112,23 @@ object LocalTimelineRenderer {
                 val inset = clip.crop.coerceIn(0f, 0.45f)
                 videoEffects.add(Crop(-1f + inset, 1f - inset, -1f + inset, 1f - inset))
             }
-            if (clip.filter == "Mono") videoEffects.add(RgbFilter.createGrayscaleFilter())
+            when (clip.filter) {
+                "Mono" -> videoEffects.add(RgbFilter.createGrayscaleFilter())
+                "Vivid" -> {
+                    videoEffects.add(Contrast(0.18f))
+                    videoEffects.add(HslAdjustment.Builder().adjustSaturation(28f).build())
+                }
+                "Warm" -> videoEffects.add(HslAdjustment.Builder().adjustHue(-12f).adjustLightness(3f).build())
+                "Cool" -> videoEffects.add(HslAdjustment.Builder().adjustHue(12f).adjustLightness(1f).build())
+                "Cinematic" -> {
+                    videoEffects.add(Contrast(0.22f))
+                    videoEffects.add(HslAdjustment.Builder().adjustSaturation(-18f).build())
+                }
+                "Vintage" -> {
+                    videoEffects.add(Contrast(-0.12f))
+                    videoEffects.add(HslAdjustment.Builder().adjustHue(-8f).adjustSaturation(-24f).build())
+                }
+            }
 
             if (textLayers.isNotEmpty()) {
                 val overlays = mutableListOf<androidx.media3.effect.TextureOverlay>()
