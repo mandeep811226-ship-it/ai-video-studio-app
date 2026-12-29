@@ -114,6 +114,7 @@ fun StudioScreen(
     var showLogsDialog by remember { mutableStateOf(false) }
     var showDiscardRenderDialog by remember { mutableStateOf(false) }
     var showAdvanced by remember { mutableStateOf(false) }
+    var showEditor by remember { mutableStateOf(false) }
     var pat by remember { mutableStateOf(vault.githubPat) }
     var gemini by remember { mutableStateOf(vault.geminiKey) }
     var groq by remember { mutableStateOf(vault.groqKey) }
@@ -296,6 +297,16 @@ fun StudioScreen(
         }
     }
 
+    if (showEditor) {
+        EditorWorkspace(
+            projectId = activeProject.projectId,
+            projectName = activeProject.name,
+            mediaRecords = localMediaRecords,
+            onClose = { showEditor = false }
+        )
+        return
+    }
+
     if (showDiscardRenderDialog) {
         AlertDialog(
             onDismissRequest = { showDiscardRenderDialog = false },
@@ -466,6 +477,15 @@ fun StudioScreen(
                             }
                         }
                     }
+                }
+
+                OutlinedButton(
+                    onClick = { showEditor = true },
+                    enabled = localMediaRecords.isNotEmpty(),
+                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text("Open editing workspace  →", fontWeight = FontWeight.SemiBold)
                 }
 
                 Card(
