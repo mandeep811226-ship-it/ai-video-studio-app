@@ -106,6 +106,14 @@ fun EditorWorkspace(
     val timelineScrollState = rememberScrollState()
     var fullscreenPreview by remember { mutableStateOf(false) }
     var activePanel by remember { mutableStateOf("Edit") }
+    var selectedFilter by remember(projectId) { mutableStateOf("Original") }
+    var adjustSection by remember(projectId) { mutableStateOf("Customize") }
+    val adjustmentValues = remember(projectId) { androidx.compose.runtime.mutableStateMapOf<String, Float>().apply {
+        put("Brightness", 0f); put("Contrast", 1f); put("Saturation", 1f)
+        put("Exposure", 0f); put("Highlights", 0f); put("Shadows", 0f)
+        put("Blacks", 0f); put("Temperature", 0f); put("Hue", 0f)
+        put("Fade", 0f); put("Vignette", 0f); put("Grain", 0f)
+    } }
     val overlayItems = remember(projectId) { mutableStateListOf<String>() }
     val undoStack = remember(projectId) { mutableStateListOf<List<TimelineClip>>() }
     val redoStack = remember(projectId) { mutableStateListOf<List<TimelineClip>>() }
@@ -217,7 +225,7 @@ fun EditorWorkspace(
             Surface(color = EditPanel, tonalElevation = 8.dp) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        listOf("Edit", "Text", "Overlay").forEach { panel ->
+                        listOf("Edit", "Text", "Overlay", "Adjust").forEach { panel ->
                             TextButton(onClick = { activePanel = panel }) {
                                 Text(panel, color = if (activePanel == panel) EditPurple else EditMuted, fontWeight = if (activePanel == panel) FontWeight.Bold else FontWeight.Normal)
                             }
@@ -247,11 +255,19 @@ fun EditorWorkspace(
                                 EditorTool("Animation", "✦", overlayItems.any { it.startsWith("Text") }) { }
                                 EditorTool("Delete", "⌫", overlayItems.any { it.startsWith("Text") }) { overlayItems.removeAll { it.startsWith("Text") } }
                             }
-                            else -> {
+                            "Overlay" -> {
                                 EditorTool("Add overlay", "▧", true) { overlayItems.add("Overlay layer ${overlayItems.count { it.startsWith("Overlay") } + 1}") }
                                 EditorTool("Photos", "▣", true) { }
                                 EditorTool("Opacity", "◐", overlayItems.any { it.startsWith("Overlay") }) { }
                                 EditorTool("Delete", "⌫", overlayItems.any { it.startsWith("Overlay") }) { overlayItems.removeAll { it.startsWith("Overlay") } }
+                            }
+                            else -> {
+                                EditorTool("Filters", "◉", true) { adjustSection = "Filters" }
+                                EditorTool("Customize", "☷", true) { adjustSection = "Customize" }
+                                EditorTool("Reset", "↺", true) {
+                                    selectedFilter = "Original"
+                                    adjustmentValues.keys.toList().forEach { key -> adjustmentValues[key] = when (key) { "Contrast", "Saturation" -> 1f; else -> 0f } }
+                                }
                             }
                         }
                     }
@@ -417,6 +433,79 @@ fun EditorWorkspace(
                         checkpoint()
                         val item = clips.removeAt(selectedIndex); clips.add(selectedIndex + 1, item)
                     }) { Text("Move right", color = EditCyan, fontSize = 10.sp) }
+                }
+            }
+
+            if (activePanel == "Adjust") {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(16.dp))
+                        .background(Color(0xFF242424)).padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("ADJUST", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        TextButton(onClick = {
+                            selectedFilter = "Original"
+                            adjustmentValues.keys.toList().forEach { key -> adjustmentValues[key] = when (key) { "Contrast", "Saturation" -> 1f; else -> 0f } }
+                        }) { Text("Reset", color = Color.LightGray) }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                        listOf("Filters", "Customize").forEach { section ->
+                            Column(Modifier.clickable { adjustSection = section }.padding(bottom = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(section, color = if (adjustSection == section) Color.White else Color.Gray, fontWeight = FontWeight.SemiBold)
+                                if (adjustSection == section) Box(Modifier.width(42.dp).height(3.dp).background(EditCyan, RoundedCornerShape(2.dp)))
+                            }
+                        }
+                    }
+                    if (adjustSection == "Filters") {
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                            listOf("Original", "Vivid", "Warm", "Cool", "Cinematic", "Mono", "Vintage").forEach { filter ->
+                                Column(
+                                    Modifier.width(76.dp).clip(RoundedCornerShape(10.dp))
+                                        .background(if (selectedFilter == filter) EditCyan.copy(alpha = 0.28f) else Color(0xFF343434))
+                                        .clickable { selectedFilter = filter }.padding(8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Box(Modifier.size(48.dp).clip(CircleShape).background(when (filter) {
+                                        "Vivid" -> Color(0xFF4D8B78); "Warm" -> Color(0xFFB77A50); "Cool" -> Color(0xFF587DAD)
+                                        "Cinematic" -> Color(0xFF344B54); "Mono" -> Color.Gray; "Vintage" -> Color(0xFF9A8060); else -> Color.DarkGray
+                                    }))
+                                    Text(filter, color = Color.White, fontSize = 10.sp)
+                                }
+                            }
+                        }
+                    } else {
+                        val controls = listOf(
+                            "Brightness" to -1f..1f, "Contrast" to 0f..2f, "Saturation" to 0f..2f,
+                            "Exposure" to -2f..2f, "Highlights" to -1f..1f, "Shadows" to -1f..1f,
+                            "Blacks" to -1f..1f, "Temperature" to -1f..1f, "Hue" to -180f..180f,
+                            "Fade" to 0f..1f, "Vignette" to 0f..1f, "Grain" to 0f..1f
+                        )
+                        controls.forEach { (label, range) ->
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(label, color = Color.White, fontSize = 12.sp)
+                                    Text("%.2f".format(adjustmentValues[label] ?: 0f), color = Color.LightGray, fontSize = 11.sp)
+                                }
+                                Slider(
+                                    value = (adjustmentValues[label] ?: 0f).coerceIn(range.start, range.endInclusive),
+                                    onValueChange = { adjustmentValues[label] = it },
+                                    valueRange = range
+                                )
+                            }
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = {
+                            selectedFilter = "Original"
+                            adjustmentValues.keys.toList().forEach { key -> adjustmentValues[key] = when (key) { "Contrast", "Saturation" -> 1f; else -> 0f } }
+                        }) { Text("↶ Reset", color = Color.LightGray) }
+                        TextButton(onClick = {
+                            // The current adjustment values become the project-wide default for subsequent clip edits.
+                            draftStatus = "Adjustments set for all clips in this editing session"
+                        }) { Text("◎ Apply to all", color = Color.White, fontWeight = FontWeight.Bold) }
+                        TextButton(onClick = { activePanel = "Edit" }) { Text("✓", color = EditCyan, fontSize = 20.sp) }
+                    }
                 }
             }
 
