@@ -476,10 +476,10 @@ fun EditorWorkspace(
                         }
                     } else {
                         val controls = listOf(
-                            "Brightness" to -1f..1f, "Contrast" to 0f..2f, "Saturation" to 0f..2f,
-                            "Exposure" to -2f..2f, "Highlights" to -1f..1f, "Shadows" to -1f..1f,
-                            "Blacks" to -1f..1f, "Temperature" to -1f..1f, "Hue" to -180f..180f,
-                            "Fade" to 0f..1f, "Vignette" to 0f..1f, "Grain" to 0f..1f
+                            "Brightness" to (-1f..1f), "Contrast" to (0f..2f), "Saturation" to (0f..2f),
+                            "Exposure" to (-2f..2f), "Highlights" to (-1f..1f), "Shadows" to (-1f..1f),
+                            "Blacks" to (-1f..1f), "Temperature" to (-1f..1f), "Hue" to (-180f..180f),
+                            "Fade" to (0f..1f), "Vignette" to (0f..1f), "Grain" to (0f..1f)
                         )
                         controls.forEach { (label, range) ->
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
