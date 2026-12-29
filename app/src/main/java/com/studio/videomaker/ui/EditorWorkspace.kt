@@ -61,13 +61,13 @@ import java.io.File
 import java.util.UUID
 import kotlin.math.roundToLong
 
-private val EditBg = Color(0xFF080B13)
-private val EditPanel = Color(0xFF141B2A)
-private val EditTile = Color(0xFF202A3D)
-private val EditText = Color(0xFFF5F7FC)
-private val EditMuted = Color(0xFF9AA7BB)
-private val EditPurple = Color(0xFF9A7BFF)
-private val EditCyan = Color(0xFF5AD7E8)
+private val EditBg = Color(0xFFF7F7FC)
+private val EditPanel = Color(0xFFFFFFFF)
+private val EditTile = Color(0xFFF0EEFF)
+private val EditText = Color(0xFF171827)
+private val EditMuted = Color(0xFF72758A)
+private val EditPurple = Color(0xFF7047F5)
+private val EditCyan = Color(0xFF4A55C8)
 
 private data class TimelineClip(
     val clipId: String,
@@ -326,9 +326,9 @@ fun EditorWorkspace(
                         val media = mediaRecords.firstOrNull { it.mediaId == clip.mediaId }
                         val selected = clip.clipId == selectedClipId
                         Surface(
-                            color = if (selected) Color(0xFF33285D) else EditTile,
+                            color = if (selected) Color(0xFFE9E5FF) else EditTile,
                             shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) EditPurple else Color(0xFF35435A)),
+                            border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) EditPurple else Color(0xFFE2E2EF)),
                             modifier = Modifier.width(148.dp).height(76.dp).clickable { selectClip(clip) }
                         ) {
                             Column(Modifier.padding(9.dp), verticalArrangement = Arrangement.SpaceBetween) {
