@@ -33,9 +33,16 @@ object EditPlanBuilder {
             mediaDirectory?.name == "media" &&
                 mediaDirectory.parentFile?.name == project.projectId
         ) { "Source video is outside this project's local media directory" }
-        val actualSha256 = MessageDigest.getInstance("SHA-256")
-            .digest(sourceFile.readBytes())
-            .joinToString("") { "%02x".format(it) }
+        val digest = MessageDigest.getInstance("SHA-256")
+        sourceFile.inputStream().buffered().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        val actualSha256 = digest.digest().joinToString("") { "%02x".format(it) }
         require(actualSha256.equals(media.sha256, ignoreCase = true)) {
             "Local source video failed SHA-256 integrity verification"
         }
